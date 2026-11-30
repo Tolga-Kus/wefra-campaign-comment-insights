@@ -1,4 +1,21 @@
-# Verification record — 30 November 2026
+# Verification record
+
+## V2 | 30 November 2026
+
+| Check | Observed result |
+| --- | --- |
+| Regression suite | 41 tests passed. Includes V1 migration, review versioning, retained openFDA cache, concurrent writer lock and restart receipts. |
+| Scale | 3,100 synthetic comments. The identical repeat reused all 3,100 results. The scale check used deterministic rules. |
+| Real Ollama and openFDA | Local qwen2.5:1.5b analysed 20 comments in delivery 1. Delivery 2 analysed 4 and reused 18. Repeating it made 0 new analyses and reused 22. Three live openFDA ingredient queries succeeded. |
+| Bonus A | Scored 19 of 20 synthetic development labels. One edited comment was excluded because the label describes its earlier text. Rules agreed on 12 cases, the real model on 14. The model marked all 10 labelled possible safety cases and 2 additional cases. |
+| Bonus B | A continuous watcher ignored an incomplete folder, imported new complete deliveries while running, and used saved receipts after restart. The final record count was 22 comments in two runs. |
+| Bonus C | Docker Compose built and started PostgreSQL 16.16, the web server and the watcher. The smoke test exercised the shared database, saved a review decision, checked previous versions and verified the five-column export. A separate direct PostgreSQL 18 check also passed. |
+| Browser | Tested 320, 390 and 1,440 pixel widths. Search, filters, explanation dialogs, source anchors and Escape were checked. The mobile test saved a review, reloaded it and downloaded review and campaign CSVs. |
+
+The evaluation labels are synthetic development fixtures. The test that found no missed safety cases included ten such cases. It does not provide a clinical performance estimate. The actual employer CSVs and labelled sample have not been received. See validation/v2.json for these measured counts and README.md for reproduction commands.
+
+## Earlier V1 verification
+
 
 All data-driven results below use clearly marked, self-authored synthetic fixtures. Original employer exports and the employer's 20-comment labelled sample were not available. No original-data result or independent safety validation is claimed.
 

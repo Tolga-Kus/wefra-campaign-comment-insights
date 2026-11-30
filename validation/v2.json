@@ -1,0 +1,46 @@
+{
+  "dataset": "synthetic development fixtures",
+  "unit_tests": 41,
+  "scale": {"comments": 3100, "repeat_new": 0, "repeat_cached": 3100},
+  "real_model": {
+    "provider": "Ollama",
+    "model": "qwen2.5:1.5b",
+    "first_new": 20,
+    "second_new": 4,
+    "second_cached": 18,
+    "repeat_new": 0,
+    "repeat_cached": 22,
+    "failures": 0
+  },
+  "openFDA": {"live_ingredient_queries": 3, "failures": 0},
+  "evaluation": {
+    "references": 20,
+    "matched_current": 19,
+    "demo_rule_exact": 12,
+    "real_model_exact": 14,
+    "labelled_safety_cases": 10,
+    "missed_safety_cases": 0,
+    "additional_flags": 2
+  },
+  "compose": {
+    "database": "PostgreSQL 16.16",
+    "web_and_watcher_healthy": true,
+    "comments": 22,
+    "delivery_receipts": 2,
+    "saved_review_verified": true,
+    "previous_version_retained": true,
+    "csv_columns": 5
+  },
+  "watcher": {
+    "incomplete_folder_ignored": true,
+    "drop_while_running_verified": true,
+    "processed_deliveries_after_restart": 2
+  },
+  "browser": {
+    "verified_widths_px": [320, 390, 1440],
+    "filter_and_explanation_dialogs_work": true,
+    "mobile_review_persistence_and_csv_work": true,
+    "javascript_errors": 0
+  },
+  "original_employer_data": "pending"
+}
