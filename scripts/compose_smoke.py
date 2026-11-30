@@ -33,7 +33,8 @@ def main():
             state=json.loads(data)
             if (status == 200 and len(state["data"]["rows"]) == 22 and len(state["data"]["runs"]) >= 2
                     and (state.get("evaluation") or {}).get("current_run")
-                    and (state["data"].get("automation") or {}).get("labels", {}).get("status") == "ready"):
+                    and (state["data"].get("automation") or {}).get("labels", {}).get("status") == "ready"
+                    and (state["data"].get("automation") or {}).get("backup", {}).get("status") == "ready"):
                 break
         except (urllib.error.URLError,TimeoutError,json.JSONDecodeError):
             pass
@@ -44,6 +45,8 @@ def main():
     assert state["data"]["database"] == "PostgreSQL"
     assert state["evaluation"]["labelled"] == 20 and state["evaluation"]["scored"] == 19
     assert state["data"]["automation"]["counts"]["complete"] == 2
+    initial = state["data"]["automation"]["backup"]["latest"]
+    assert initial["counts"]["delivery_receipts"] == 2 and initial["counts"]["comments"] == 22
     status, progress = request(args.origin, "/api/progress")
     current = json.loads(progress)
     assert status == 200 and current["revision"] == state["data"]["revision"] and "rows" not in current
@@ -65,6 +68,11 @@ def main():
     state=json.loads(data)
     reviewed=next(row for row in state["data"]["rows"] if row["id"]=="c001")
     assert status==200 and reviewed["review"]["state"]=="escalate" and reviewed["side_effect_flag"],reviewed
+    status, stored = request(args.origin,"/api/backups",{},token)
+    snapshot = json.loads(stored)
+    assert status == 201 and snapshot["counts"]["review_events"] >= 1 and snapshot["engine"] == "PostgreSQL", snapshot
+    status, verified = request(args.origin,"/api/backups/verify",{"id":snapshot["id"]},token)
+    assert status == 200 and json.loads(verified)["id"] == snapshot["id"]
     assert request(args.origin,"/insights.sqlite")[0]==404
     status,raw=request(args.origin,"/classified_comments.csv")
     table=csv.DictReader(io.StringIO(raw.decode("utf-8")))
@@ -75,7 +83,8 @@ def main():
     assert status==200 and any(x["comment_id"]=="c001" and x["decision"]=="escalate" for x in decisions)
     print(json.dumps({"comments":22,"new_analyses_on_delivery_2":4,"reused":18,
                       "saved_review":"verified","previous_version":"retained","csv_columns":5,
-                      "watcher":"verified","preflight":"verified","automatic_evaluation":"19/20"}))
+                      "watcher":"verified","preflight":"verified","automatic_evaluation":"19/20",
+                      "automatic_and_manual_backups":"verified"}))
 
 if __name__=="__main__":
     main()

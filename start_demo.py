@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT=Path(__file__).resolve().parent
 os.chdir(ROOT)
-demo_env = {**os.environ, "DATABASE_URL": ""}
+demo_env = {**os.environ, "DATABASE_URL": "", "BACKUP_DIR": ""}
 with subprocess.Popen([sys.executable, "watch.py", "examples", "--output", "output/demo",
                        "--provider", "demo", "--fda", "offline", "--interval", "2"], env=demo_env) as watcher:
     try:

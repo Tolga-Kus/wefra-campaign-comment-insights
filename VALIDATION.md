@@ -1,5 +1,27 @@
 # Verification record
 
+## V2.3 | Backup, recovery and review
+
+| Check | Observed result |
+| --- | --- |
+| Python suite | 54 tests passed. The added tests cover a full SQLite restore with a saved review, a same-size payload change, committed data in the write-ahead log, and local protection and verification of the backup API. |
+| PostgreSQL recovery | PostgreSQL 16.16 restored a native archive to a new database. It recovered 22 synthetic comments, three review events, two import receipts and both analysis versions of the edited comment. A second restore into that populated target was refused. |
+| Backup workflow | The Compose watcher created a snapshot. The dashboard created and verified a manual snapshot. The SQLite test detected the changed payload and recovered from a fresh snapshot. |
+| Browser | Chromium passed at 1,440, 390 and 320 pixels. The mobile check covered the next open review, reviewer name, five-column CSV download and manual backup controls. The static report hides controls that require the server. |
+| Load and reuse | The repeat import reused all 3,100 synthetic classifications in demo-rule mode. The PostgreSQL test imported both deliveries and the second classified four inputs and reused 18. |
+
+| Assessment requirement | Verification and where to find it |
+| --- | --- |
+| Import, relationships and cleanup | The input check, import tests and delivery view cover both deliveries, duplicate rows and unresolved relationships. README.md documents how unmatched posts and comments are handled. |
+| openFDA by active ingredient | The package includes three cached, previously successful lookups and their dates. Empty results, API failures and retained good data have separate states. |
+| LLM classification and human review | The package includes real Ollama results on the synthetic set, the model prompt, the five required export fields and a review history. Test fixtures also cover provider failure and edited text. |
+| Reports and context | The browser checks cover campaign sentiment, product views, comment context and the review workflow. |
+| Reproducible second delivery | Both delivery commands are in START_HIER.txt. The tests cover selective reclassification, unchanged repeats and restart-safe import receipts. |
+| Bonus features | The automatic label comparison, ordered directory watcher and PostgreSQL Docker Compose workflow passed with synthetic fixtures. The Compose comparison scored 19 of 20 labels because one comment was edited. |
+| Handoff | README.md, AI_LOG.md, the German walkthrough, source explanations and the included Git history are available. The final original-data run and reviewer access depend on receiving the original files and releasing the repository. |
+
+The packaged report uses synthetic data. Its existing live-model and openFDA results have been retained while the new review, backup and recovery workflows were tested. The employer's original deliveries and reference labels are pending.
+
 ## V2.2 | Workspace and automation
 
 | Check | Observed result |

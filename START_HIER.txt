@@ -1,16 +1,17 @@
-Campaign Comment Insights – Version 2.2
+Campaign Comment Insights – Version 2.3
 
 1. Öffne output/report.html im Browser.
 2. Unter „Prüfliste“ findest du Fälle und ihren Verlauf. Suche nach „Herzrasen“ und öffne c001.
 3. „Lieferungen“ zeigt den Ordnerwächter, die CSV-Vorprüfung und den Laufverlauf.
 4. „Modellvergleich“ zeigt, wie viele Referenzfälle bewertbar waren und wo das Ergebnis abweicht.
-5. „Code verstehen“ öffnet Dateien, Funktionen und einzelne Quellzeilen.
+5. „Sicherungen“ zeigt gespeicherte Datenbankstände. Im lokalen Betrieb kannst du sie erstellen und prüfen.
+6. „Code verstehen“ öffnet Dateien, Funktionen und einzelne Quellzeilen.
 
 Für die arbeitende Demo öffne Terminal im Projektordner und starte python3 start_demo.py.
 Öffne anschließend http://127.0.0.1:8000. Der Ordnerwächter importiert beide Beispiele.
 
 CODE_VERSTEHEN_DE.md führt durch die Demo und die Live-Übung.
-README.md enthält die Startbefehle und die Hinweise zur GitHub-Abgabe.
+README.md enthält die Startbefehle, die Wiederherstellung und die Hinweise zur GitHub-Abgabe.
 ANFRAGE_DATEN.md enthält die vorbereitete Rückfrage zum Aufgabenmaterial.
 
 In der Vorschau siehst du gekennzeichnete Beispieldaten. Die Originaldaten von WEFRA und der abschließende Lauf stehen aus.

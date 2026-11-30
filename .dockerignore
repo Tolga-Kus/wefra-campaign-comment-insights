@@ -2,6 +2,8 @@
 .env
 .env.*
 output
+backups
+**/*.dump
 data
 release
 *.bundle

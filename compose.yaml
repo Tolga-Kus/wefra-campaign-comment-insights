@@ -5,14 +5,16 @@ x-application: &application
       condition: service_healthy
   volumes:
     - state:/state
+    - "${BACKUP_STORAGE:-backups}:/backups"
     - "${INCOMING_PATH:-./data}:/incoming:ro"
   environment: &database
     DATABASE_URL: 'postgresql://campaign:campaign-demo-local@db:5432/campaign'
+    BACKUP_DIR: '/backups'
   init: true
 
 services:
   db:
-    image: postgres:16
+    image: postgres:16-trixie
     environment:
       POSTGRES_USER: campaign
       POSTGRES_PASSWORD: campaign-demo-local
@@ -62,3 +64,4 @@ volumes:
   postgres:
   state:
   models:
+  backups:

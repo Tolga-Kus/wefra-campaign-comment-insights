@@ -24,7 +24,7 @@ python3 app.py --output output/demo --inbox examples
 
 The packaged HTML also opens as a standalone file. It embeds the data and source reference. Review decisions in this preview are stored in the browser and can be downloaded as a CSV. The local server stores them in the database.
 
-The workspace opens on an overview with links to the review queue, all comments, deliveries, and the reference comparison. Searches and product filters carry over between the overview and comment views. The local server connects CSV preflight to the configured inbox and serves the current CSV exports. The dashboard uses a lightweight status request and reloads the full results when a run, review or evaluation changes.
+The workspace opens on an overview with links to the review queue, comments, deliveries, the reference comparison, and recovery points. Searches and product filters carry over between the overview and comment views. In the queue, the review-reason filter shows marked signals, pending analyses, missing data or reopened cases. After saving a decision, the next matching open case is available from the confirmation. The local server connects CSV preflight to the configured inbox and serves the current CSV exports.
 
 ## Real LLM + openFDA
 
@@ -224,7 +224,41 @@ docker compose up --build -d --wait
 python3 scripts/compose_smoke.py
 ```
 
-The smoke check waits for the watcher, verifies 22 comments and the change/cache counts, records a test review, and checks the required export. Compose can be stopped with docker compose down. The database volume persists by default.
+The smoke check waits for the watcher, verifies 22 comments and the change/cache counts, records a test review and checks the required export plus the backup API. Use `docker compose down` to stop the stack while retaining the database and backup volumes.
+
+## Backup and recovery
+
+Open **Sicherungen** in the running dashboard to create or verify a recovery point. The watcher creates one after a successful import cycle. Review-only changes are grouped with at least 90 seconds between automatic recovery points for the same run. Automatic backups reuse a verified snapshot for the same database revision after a restart. `watch.py --no-auto-backup` leaves the manual controls available.
+
+Each backup directory contains a database file and a manifest with a SHA-256 checksum, the run and review revision, and record counts. Creation stages and checks the files before publishing the directory. SQLite uses its online backup API and checks integrity and foreign keys. PostgreSQL uses `pg_dump` custom format with a matching client in Compose. A real PostgreSQL recovery is tested separately, in a fresh database. To recover the same reference comparison, retain the original label file alongside the delivery files and rerun `evaluate.py`.
+
+The Python demo defaults to `output/demo/backups`. Set `--backup-dir` or `BACKUP_DIR` to use another directory. Compose stores backups in its separate `backups` volume. Use `BACKUP_STORAGE` with a writable absolute host directory to keep the files on a chosen drive. Snapshot files include comment data and local decisions. Retain them with the same access controls as the database and copy whole recovery-point directories when moving them. `docker compose down -v` removes named volumes, including any backups stored only there.
+
+### Restore SQLite into a new file
+
+Run the following using the identifier from **Sicherungen** or `python3 backup.py list --output output/demo`:
+
+```bash
+backup_id='COPY_THE_BACKUP_ID_HERE'
+python3 backup.py verify "output/demo/backups/$backup_id"
+python3 backup.py restore "output/demo/backups/$backup_id" --to-sqlite output/recovered/insights.sqlite
+python3 app.py --output output/recovered --db output/recovered/insights.sqlite --port 8001
+```
+
+The restored workspace is on http://127.0.0.1:8001. Compare its comments, current decisions and run history to the intended recovery point.
+
+### Restore PostgreSQL into an empty database
+
+With the included Compose credentials, create a separate empty database and use the exact snapshot identifier:
+
+```bash
+backup_id='COPY_THE_BACKUP_ID_HERE'
+docker compose exec -T db createdb -U campaign campaign_recovered
+docker compose exec -T -e RECOVERY_DATABASE_URL='postgresql://campaign:campaign-demo-local@db:5432/campaign_recovered' \
+  web python backup.py restore "/backups/$backup_id" --to-postgres-env RECOVERY_DATABASE_URL
+```
+
+The command refuses an existing SQLite target or a populated PostgreSQL database. The database recovery contains the comment and review history, receipts and cached openFDA data. `scripts/postgres_recovery_check.py` verifies this workflow in the Compose test stack.
 
 ## Review and explain
 
@@ -258,8 +292,8 @@ GitHub publication, reviewer access and original-data validation remain hand-in 
 1. Inspect and validate the actual employer exports and labelled sample; update the supported schema only from evidence.
 2. Measure safety recall on independent data, inspect every false negative with a qualified reviewer, improve multilingual coverage, and compare models.
 3. Introduce bounded batched inference, explicit throughput/cost budgets and structured-output schema support for providers that offer it.
-4. Validate data governance with the reviewer, add multi-user authentication and test backup recovery for a shared deployment.
-5. Add deployment/ingestion observability, backups and migration tooling if this grows beyond a small assessment.
+4. Validate data governance with the reviewer and add multi-user authentication for a shared deployment.
+5. Add managed backups on a separate system with agreed retention and scheduled restore drills for a shared deployment.
 
 ## Primary references
 

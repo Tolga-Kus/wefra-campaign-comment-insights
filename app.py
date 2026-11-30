@@ -12,6 +12,7 @@ import sqlite3
 from urllib.parse import urlsplit
 
 from campaign_insights import __version__
+from campaign_insights.backups import BackupError, ID_PATTERN, create_backup, list_backups, verify_backup
 from campaign_insights.db import connect, is_postgres
 from campaign_insights.locks import BusyPipelineError, pipeline_lock
 from campaign_insights.report import (active_evaluation, csv_classifications, csv_reviews, csv_campaign_metrics,
@@ -26,10 +27,11 @@ class ReviewServer(ThreadingHTTPServer):
     """Hold local service configuration and a per-process review token."""
     daemon_threads = True
 
-    def __init__(self, address, database, output, port=None, *, inbox=None):
+    def __init__(self, address, database, output, port=None, *, inbox=None, backup_dir=None):
         self.database = database
         self.output = Path(output)
         self.inbox = Path(inbox) if inbox is not None else None
+        self.backup_dir = Path(backup_dir) if backup_dir is not None else self.output / "backups"
         self.review_token = secrets.token_urlsafe(32)
         browser_port = port or address[1]
         self.allowed_hosts = set((
@@ -58,8 +60,13 @@ class ReviewServer(ThreadingHTTPServer):
 
     def workflow(self):
         """Expose the configured connection and watcher state without sharing secrets or paths."""
+        try:
+            backups = list_backups(self.backup_dir, self.database)
+        except (OSError, sqlite3.DatabaseError):
+            backups = {"items": [], "unreadable": 0, "error": "Der Sicherungsordner ist nicht verfügbar."}
         return {"automation": read_json_object(self.output / "automation.json"),
                 "preflight_available": self.inbox is not None,
+                "backups": backups,
                 "database": "PostgreSQL" if is_postgres(self.database) else "SQLite"}
 
 class Handler(BaseHTTPRequestHandler):
@@ -137,7 +144,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlsplit(self.path).path
-        if path not in ("/api/review", "/api/preflight"):
+        if path not in ("/api/review", "/api/preflight", "/api/backups", "/api/backups/verify"):
             self.respond({"error":"Unbekannte Aktion."},404)
             return
         origin = self.headers.get("Origin","")
@@ -149,8 +156,11 @@ class Handler(BaseHTTPRequestHandler):
         try:
             count = int(self.headers.get("Content-Length","0"))
             if not 0 < count <= MAX_REVIEW_BYTES or self.headers.get_content_type() != "application/json":
-                raise ValueError("Die Bewertung muss als gültiges JSON übermittelt werden.")
+                raise ValueError("Die Anfrage muss als gültiges JSON übermittelt werden.")
             data = json.loads(self.rfile.read(count))
+            if path in ("/api/backups", "/api/backups/verify"):
+                self.handle_backup(path, data)
+                return
             if path == "/api/preflight":
                 if data != {}:
                     raise ValueError("Die Vorprüfung verwendet den eingerichteten Lieferordner.")
@@ -165,13 +175,38 @@ class Handler(BaseHTTPRequestHandler):
             with pipeline_lock(self.server.database), closing(connect(self.server.database)) as conn:
                 event = record_review(conn,**data)
         except (BusyPipelineError,ReviewConflict):
-            self.respond({"error":"Die Daten wurden geändert oder werden gerade verarbeitet. Aktualisiere den Stand und prüfe den Kommentar erneut."},409)
+            self.respond({"error":"Die Datenbank wird verarbeitet oder die Fallversion wurde geändert. Aktualisiere den Stand und prüfe den Kommentar erneut."},409)
         except (ValueError,UnicodeError) as exc:
             self.respond({"error":str(exc)},400)
         except sqlite3.DatabaseError:
             self.respond({"error":"Die Bewertung konnte derzeit nicht gespeichert werden."},503)
         else:
             self.respond({"event":event},201)
+
+    def handle_backup(self, path, data):
+        """Create or verify a snapshot in the configured local directory."""
+        try:
+            if path == "/api/backups":
+                if data != {}:
+                    raise ValueError("Die Sicherung verwendet die eingerichtete Datenbank.")
+                result = create_backup(self.server.database, self.server.backup_dir)
+            else:
+                ident = data.get("id") if isinstance(data, dict) and set(data) == {"id"} else None
+                if not isinstance(ident,str) or not ID_PATTERN.fullmatch(ident):
+                    raise ValueError("Die gewählte Sicherung ist ungültig.")
+                catalogue = list_backups(self.server.backup_dir, self.server.database)
+                if not any(item["id"] == ident for item in catalogue["items"]):
+                    self.respond({"error":"Die Sicherung ist in diesem Arbeitsbereich nicht verfügbar."},404)
+                    return
+                result = verify_backup(self.server.backup_dir / ident)
+        except BusyPipelineError:
+            self.respond({"error":"Die Datenbank wird gerade verarbeitet. Versuche die Sicherung nach dem Import erneut."},409)
+        except (OSError, sqlite3.DatabaseError, BackupError) as exc:
+            message = str(exc) if isinstance(exc, BackupError) else "Die Sicherung konnte nicht gelesen oder geschrieben werden."
+            self.respond({"error":message},422)
+        else:
+            fields = ("id", "created_at", "verified_at", "engine", "bytes", "counts", "revision")
+            self.respond({name:result[name] for name in fields}, 201 if path == "/api/backups" else 200)
 
 def main(argv=None):
     """Start a local server. Compose exposes the container on host loopback only."""
@@ -183,6 +218,7 @@ def main(argv=None):
     parser.add_argument("--port",type=int,default=8000)
     parser.add_argument("--browser-port",type=int,help="Host port when running inside Compose")
     parser.add_argument("--inbox",type=Path,help="Local delivery directory for the read-only input check")
+    parser.add_argument("--backup-dir", type=Path, default=os.getenv("BACKUP_DIR") or None)
     parser.add_argument("--host",default="127.0.0.1",choices=("127.0.0.1","0.0.0.0"))
     parser.add_argument("--open-browser",action="store_true")
     args = parser.parse_args(argv)
@@ -190,7 +226,8 @@ def main(argv=None):
     try:
         with closing(connect(target)):
             pass
-        server = ReviewServer((args.host,args.port),target,args.output,args.browser_port,inbox=args.inbox)
+        server = ReviewServer((args.host,args.port),target,args.output,args.browser_port,
+                              inbox=args.inbox,backup_dir=args.backup_dir)
     except (OSError,sqlite3.DatabaseError) as exc:
         parser.error(str(exc))
     url = f"http://127.0.0.1:{args.browser_port or server.server_address[1]}"

@@ -24,7 +24,8 @@ const screens = {
   review:["Prüfliste","Markierte Kommentare ansehen, einordnen und die Entscheidung festhalten."],
   all:["Kommentare","Kommentartext, Kampagne, Produkt und Modellbefund durchsuchen."],
   runs:["Lieferungen","Dateien vorprüfen und den automatischen Import verfolgen."],
-  evaluation:["Modellvergleich","Modellergebnisse mit vorab vergebenen Bewertungen abgleichen."]
+  evaluation:["Modellvergleich","Modellergebnisse mit vorab vergebenen Bewertungen abgleichen."],
+  backups:["Sicherungen","Datenbankstände sichern und vorhandene Wiederherstellungspunkte prüfen."]
 };
 const issueNames = {
   duplicate_id:"Doppelte ID", empty_comment:"Leerer Kommentar", invalid_timestamp:"Ungültige Zeitangabe",
@@ -49,6 +50,8 @@ let loadedRevision = null;
 let activeLoad = 0;
 let loadSequence = 0;
 let pollBusy = false;
+let backupBusy = false;
+let reviewerName = "";
 const pageSize = 20;
 
 function element(tag, text, className) {
@@ -179,6 +182,27 @@ function modelFlag(row) {
   return row.side_effect_flag && (row.status === "ok" || row.status === "demo");
 }
 
+function reviewReasons(row) {
+  const causes = [];
+  if (modelFlag(row)) causes.push(["flag","Sicherheitshinweis"]);
+  if (["pending","error"].includes(row.status)) causes.push(["waiting","Analyse offen"]);
+  if (row.unresolved || row.source_id_missing) causes.push(["data","Datenlücke"]);
+  if (["stale","reopen"].includes(activeReview(row).state)) causes.push(["changed","Erneut geöffnet"]);
+  return causes;
+}
+
+function reviewSelection(rows, mode) {
+  const reason = $("review-reason").value;
+  return rows.filter(row => {
+    const decision = activeReview(row);
+    return (row.needs_review || Boolean(decision.event)) &&
+      (mode === "all" || decision.closed === (mode === "closed")) &&
+      (reason === "all" || reviewReasons(row).some(([key]) => key === reason));
+  }).sort((a,b) => Number(modelFlag(b))-Number(modelFlag(a)) ||
+      Number(b.status === "error" || b.status === "pending")-Number(a.status === "error" || a.status === "pending") ||
+      a.id.localeCompare(b.id));
+}
+
 function renderMetrics(rows, openCount) {
   const stats = [
     ["Kommentare",rows.length,"comments",""],
@@ -299,6 +323,10 @@ function renderTable(target, rows, page, review) {
     first.append(element("strong",row.id),element("br"),element("span",
       review ? reviewNames[decision.state] : analysed ? topicNames[row.topic] : "Analyse offen",
       "tag " + (decision.closed ? "ok" : row.side_effect_flag ? "warn" : "")));
+    if (review) {
+      const causes = reviewReasons(row).map(([,label]) => label);
+      if (causes.length) first.append(element("div",causes.join(" · "),"note"));
+    }
     const context = element("div",null,"meta");
     context.append(element("strong",row.product_name || "Produkt offen"),
       element("div",row.campaign_name || "Kampagne offen"),
@@ -374,6 +402,7 @@ function renderWorkflow() {
   const age = (Date.now() - Date.parse(data.heartbeat_at)) / 1000;
   const fresh = Number.isFinite(age) && age < Math.max(12,(data.heartbeat_seconds || 8)*3);
   const modes = {starting:"Startet",scanning:"Prüft Dateien",processing:"Verarbeitet",evaluating:"Vergleicht Labels",
+    backing_up:"Erstellt eine Sicherung",
     waiting:"Aktiv · wartet auf Dateien",attention:"Lieferung braucht Aufmerksamkeit",finished:"Einmalscan abgeschlossen",
     stopped:"Gestoppt",failed:"Unterbrochen"};
   const archived = !embedded.interactive;
@@ -507,14 +536,88 @@ function renderEvaluation() {
   root.append(details);
 }
 
+function renderBackups() {
+  const summary = $("backup-summary");
+  const list = $("backup-list");
+  const automation = state.automation?.backup;
+  const newest = automation?.latest;
+  const records = state.backups?.items ?? (newest ? [newest] : []);
+  const current = state.revision || state.summary;
+  const labels = {ready:"Automatische Sicherung aktuell",waiting:"Wartet auf den ersten abgeschlossenen Lauf",
+    running:"Automatische Sicherung läuft",retry:"Erneuter Versuch geplant",scheduled:"Weitere Prüfentscheidungen werden zusammen gesichert",
+    disabled:"Manuelle Sicherungen verfügbar"};
+  $("backup-actions").hidden = !embedded.interactive;
+  $("backup-create").disabled = backupBusy;
+  summary.replaceChildren();
+  if (automation?.status || !embedded.interactive) {
+    const label = embedded.interactive ? labels[automation.status] : "Gespeicherter Arbeitsstand";
+    if (label) summary.append(element("span",label,"status-chip"+(automation?.status === "retry" ? " status-hold" : "")));
+  }
+  if (embedded.interactive && automation?.message) summary.append(element("p",automation.message,"note"));
+  if (embedded.interactive && automation?.next_at) summary.append(element("p","Frühestens "+dateLabel(automation.next_at),"note"));
+  if (state.backups?.error) summary.append(element("p",state.backups.error,"notice error"));
+  if (state.backups?.unreadable) summary.append(element("p",fmt.format(state.backups.unreadable)+" Sicherungsverzeichnisse sind unlesbar.","notice"));
+  list.replaceChildren();
+  if (!records.length) {
+    list.append(element("p",embedded.interactive ? "Für diese Datenbank liegt noch keine Sicherung vor." :
+      "Am lokalen Server kannst du Wiederherstellungspunkte erstellen und prüfen.","empty"));
+    return;
+  }
+  for (const item of records) {
+    const row = element("article",null,"delivery-row backup-record");
+    const info = element("div");
+    const revision = item.revision || {};
+    const same = revision.run_id === current.run_id && revision.review_event_id === current.review_event_id && revision.status === current.status;
+    info.append(element("h3",dateLabel(item.created_at)+" · "+item.engine),
+      element("p",(item.trigger === "automatic" ? "Automatisch" : "Manuell")+" · "+fmt.format(Math.ceil(item.bytes/1024))+" KiB"+
+        (revision.run_id ? " · Lauf "+fmt.format(revision.run_id) : ""),"note"),
+      element("p",fmt.format(item.counts.comments)+" Kommentare · "+fmt.format(item.counts.review_events)+" Prüfentscheidungen","note"),
+      element("span",same ? "Aktueller Stand" : "Gesicherter Stand","tag"));
+    row.append(info);
+    if (embedded.interactive) {
+      const verify = button("Sicherung prüfen",()=>requestBackup(item.id));
+      verify.disabled = backupBusy;
+      row.append(verify);
+    }
+    list.append(row);
+  }
+}
+
+async function requestBackup(ident = null) {
+  if (backupBusy) return;
+  backupBusy = true;
+  const result = $("backup-message");
+  result.hidden = false;
+  result.classList.remove("error");
+  result.textContent = ident ? "Sicherung wird geprüft …" : "Sicherung wird erstellt und geprüft …";
+  renderBackups();
+  try {
+    if (!csrfToken) await loadServerState();
+    const response = await fetch(ident ? "/api/backups/verify" : "/api/backups", {method:"POST",
+      headers:{"Content-Type":"application/json","X-Review-Token":csrfToken},body:JSON.stringify(ident ? {id:ident} : {})});
+    const backup = await response.json();
+    if (!response.ok) throw Error(backup.error || "Sicherung fehlgeschlagen.");
+    result.textContent = ident ? "Sicherung geprüft. Prüfsumme und Dateiformat stimmen." :
+      "Sicherung erstellt und geprüft. Stand vom "+dateLabel(backup.created_at)+".";
+    if (!ident) {
+      const current = state.backups || {items:[],unreadable:0};
+      state.backups = {...current,items:[{...backup,trigger:"manual"},...current.items].slice(0,12)};
+      try { await loadServerState(); } catch { setConnectionMessage("Die Sicherung wurde erstellt. Der Anzeigenstand konnte gerade nicht neu geladen werden."); }
+    }
+  } catch (error) {
+    result.classList.add("error");
+    result.textContent = error.message;
+  } finally {
+    backupBusy = false;
+    renderBackups();
+  }
+}
+
 function render() {
   const rows = filtered();
-  const eligible = rows.filter(row => row.needs_review || Boolean(activeReview(row).event));
-  const pending = eligible.filter(row => !activeReview(row).closed);
+  const pending = reviewSelection(rows,"open");
   const reviewMode = $("review-filter").value;
-  const queue = reviewMode === "all" ? eligible :
-    reviewMode === "closed" ? eligible.filter(row => activeReview(row).closed) : pending;
-  queue.sort((a,b) => Number(b.side_effect_flag) - Number(a.side_effect_flag) || a.id.localeCompare(b.id));
+  const queue = reviewMode === "open" ? pending : reviewSelection(rows,reviewMode);
   $("review-count").textContent = fmt.format(pending.length) + " offen";
   const openTotal = state.rows.filter(row => (row.needs_review || activeReview(row).event) && !activeReview(row).closed).length;
   $("nav-count").textContent = fmt.format(openTotal);
@@ -701,6 +804,8 @@ function openCase(id) {
     ["Modell und Version",row.version_id ? row.model+" · "+row.version_id : "Steht aus"],
     ["Prüfstatus",reviewNames[activeReview(row).state]]
   ];
+  const causes = reviewReasons(row).map(([,label]) => label);
+  if (causes.length) labels.push(["Prüfgrund",causes.join(" · ")]);
   const usage = row.meta?.usage;
   if (typeof row.meta?.latency_ms === "number") labels.push(["Analysedauer",fmt.format(row.meta.latency_ms)+" ms"]);
   if (usage) labels.push(["Modell-Token",fmt.format(usage.input_tokens || 0)+" Eingabe · "+fmt.format(usage.output_tokens || 0)+" Ausgabe"]);
@@ -727,6 +832,7 @@ function reviewForm(row) {
   const reviewer = document.createElement("input");
   reviewer.required = true;
   reviewer.maxLength = 80;
+  reviewer.value = reviewerName;
   reviewerLabel.append(reviewer);
   const noteLabel = element("label","Begründung");
   const note = document.createElement("textarea");
@@ -753,11 +859,16 @@ function reviewForm(row) {
     submit.disabled=true;
     try {
       await saveReview(data);
+      reviewerName = data.reviewer;
       render();
       openCase(row.id);
-      $("drawer-body").prepend(element("p",browserSaved ?
+      const confirmation = element("div",null,"review-result");
+      confirmation.append(element("p",browserSaved ?
         "Entscheidung gespeichert. Der Verlauf zeigt den neuen Eintrag." :
-        "Entscheidung in dieser Sitzung erfasst. Sichere sie über den CSV-Export.","notice"));
+        "Entscheidung in dieser Sitzung erfasst. Sichere sie über den CSV-Export."));
+      const next = reviewSelection(filtered(),"open").find(item => item.id !== row.id);
+      if (next) confirmation.append(button("Nächsten offenen Fall öffnen",()=>openCase(next.id),"button primary"));
+      $("drawer-body").prepend(confirmation);
     } catch (error) {
       message.textContent=error.message;
       message.classList.add("error");
@@ -774,7 +885,13 @@ async function saveReview(data) {
       headers:{"Content-Type":"application/json","X-Review-Token":csrfToken},body:JSON.stringify(data)});
     const result = await response.json();
     if (!response.ok) throw Error(result.error || "Speichern fehlgeschlagen.");
-    await loadServerState();
+    const row = state.rows.find(item => item.id === data.comment_id);
+    if (row && row.version_id === data.version_id) {
+      const decision = result.event.decision;
+      row.review_events = [...row.review_events,result.event];
+      row.review = {state:decision,event:result.event,closed:["escalate","dismiss"].includes(decision)};
+    }
+    try { await loadServerState(); } catch { setConnectionMessage("Die Entscheidung wurde gespeichert. Der Anzeigenstand konnte gerade nicht neu geladen werden."); }
     return;
   }
   localEvents.push({...data,id:"browser-"+(localEvents.length+1),created_at:new Date().toISOString()});
@@ -827,8 +944,11 @@ async function pollProgress() {
     if (revisionKey(progress) !== loadedRevision && !dialog.open && progress.revision?.status !== "running") {
       await loadServerState();
     } else {
+      const backupBefore = JSON.stringify([state.automation?.backup,state.backups]);
       state.automation = progress.automation;
       renderWorkflow();
+      state.backups = progress.backups;
+      if (!backupBusy && backupBefore !== JSON.stringify([state.automation?.backup,state.backups])) renderBackups();
       setConnectionMessage("");
     }
   } catch (error) {
@@ -845,6 +965,7 @@ function refreshView() {
   renderRuns();
   renderWorkflow();
   renderEvaluation();
+  renderBackups();
 }
 
 function csvField(value) {
@@ -921,6 +1042,7 @@ function resetFilters(event) {
   $("campaign").value="";
   $("search").value="";
   $("review-filter").value="open";
+  $("review-reason").value="all";
   resetPages();
 }
 
@@ -936,7 +1058,7 @@ for (const control of document.querySelectorAll("[data-help]")) {
   control.addEventListener("click",()=>openHelp(control.dataset.help));
 }
 $("product").addEventListener("change",()=>{setCampaignFilter();resetPages();});
-for (const id of ["campaign","review-filter"]) $(id).addEventListener("change",resetPages);
+for (const id of ["campaign","review-filter","review-reason"]) $(id).addEventListener("change",resetPages);
 $("search").addEventListener("input",resetPages);
 $("filters").addEventListener("submit",event=>event.preventDefault());
 $("filters").addEventListener("reset",resetFilters);
@@ -946,6 +1068,7 @@ $("csv").addEventListener("click",exportClassifications);
 $("review-export").addEventListener("click",exportReviewEvents);
 $("campaign-csv").addEventListener("click",exportCampaignMetrics);
 $("preflight-run").addEventListener("click",requestPreflight);
+$("backup-create").addEventListener("click",()=>requestBackup());
 dialog.addEventListener("keydown",handleDialogKey);
 document.addEventListener("click",navigate);
 window.addEventListener("hashchange",()=>showScreen(location.hash.slice(1),true));

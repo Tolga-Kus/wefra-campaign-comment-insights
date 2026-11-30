@@ -60,7 +60,7 @@ def check_review(page):
     """Save a version-bound decision, reload and find it in the CSV export."""
     page.locator('#screen-nav a[href="#review"]').click()
     page.select_option("#review-filter","all")
-    page.fill("#search","Herzrasen")
+    page.select_option("#review-reason","flag")
     page.get_by_role("button",name="Fall prüfen c001").click()
     assert "Herzrasen" in page.locator("#drawer-body blockquote").first.inner_text()
     page.get_by_text("Verlauf · 2 Analysen",exact=False).click()
@@ -70,6 +70,9 @@ def check_review(page):
     page.get_by_label("Begründung",exact=True).fill("Synthetisches Beispiel im Browsertest geprüft.")
     page.get_by_role("button",name="Entscheidung speichern").click()
     page.get_by_text("Entscheidung gespeichert.",exact=False).wait_for()
+    page.get_by_role("button",name="Nächsten offenen Fall öffnen").click()
+    expect(page.get_by_role("dialog")).not_to_contain_text("Kommentar c001")
+    expect(page.get_by_label("Name oder Kürzel")).to_have_value("TK Test")
     page.get_by_role("button",name="Schließen",exact=False).click()
     page.reload()
     page.select_option("#review-filter","closed")
@@ -102,6 +105,28 @@ def check_workflow(page, live):
     if live:
         expect(page.locator("#evaluation-data")).to_contain_text("Vergleich zum letzten Lauf")
 
+
+def check_backups(page, live, width):
+    """Use the real local backup actions and inspect recovery data on small screens."""
+    page.get_by_role("link", name="Sicherungen", exact=True).click()
+    expect(page.get_by_role("heading", name="Wiederherstellungspunkte")).to_be_visible()
+    assert not page.evaluate("document.documentElement.scrollWidth > innerWidth"), width
+    if live:
+        verify = page.get_by_role("button",name="Sicherung prüfen",exact=True).first
+        expect(verify).to_be_visible(timeout=22000)
+        if width == 390:
+            verify.click()
+            expect(page.locator("#backup-message")).to_contain_text("Sicherung geprüft.")
+            page.get_by_role("button",name="Sicherung erstellen",exact=True).click()
+            expect(page.locator("#backup-message")).to_contain_text("Sicherung erstellt und geprüft.")
+    else:
+        expect(page.get_by_role("button",name="Sicherung erstellen",exact=True)).to_be_hidden()
+    page.get_by_role("button",name="Sicherungen erklären",exact=True).click()
+    expect(page.get_by_role("heading",name="Was wird gesichert?")).to_be_visible()
+    page.get_by_role("button",name="Zugehörigen Code zeigen",exact=True).click()
+    expect(page.locator("#code-info")).to_contain_text("create_backup")
+    page.keyboard.press("Escape")
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report",nargs="?",default=str(ROOT/"output/demo/report.html"))
@@ -126,9 +151,10 @@ def main():
             check_workflow(page,live)
             if width==390:
                 check_review(page)
+            check_backups(page,live,width)
             assert not errors,errors
             results.append({"width":width,"navigation":"passed","filters":"passed","explanations":"passed",
-                            "workflow":"checked_live" if live else "checked_static",
+                            "workflow":"checked_live" if live else "checked_static", "backups":"passed",
                             "saved_review":"passed" if width==390 else "not exercised",
                             "page_errors":errors})
             page.close()

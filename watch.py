@@ -2,6 +2,7 @@
 """Process complete stable delivery folders, with receipts in the selected database."""
 import argparse
 from contextlib import closing
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
@@ -14,6 +15,7 @@ import tempfile
 from threading import Event, Lock, Thread
 import time
 
+from campaign_insights.backups import BackupError, FILES, create_backup
 from campaign_insights.db import connect
 from campaign_insights.fda import now
 from campaign_insights.ingest import TABLES, DataError, digest
@@ -37,7 +39,9 @@ class WatchStatus:
         self.state = {"mode": "once" if args.once else "continuous", "phase": "starting",
                       "inbox": args.inbox.name, "poll_seconds": args.interval,
                       "heartbeat_seconds": self.interval, "started_at": now(),
-                      "deliveries": [], "counts": {}, "labels": {"status": "waiting"}}
+                      "deliveries": [], "counts": {}, "labels": {"status": "waiting"},
+                      "backup": {"status": "waiting"}}
+        self.backup_retry_at = 0
         self.write_failed = False
 
     def update(self, **changes):
@@ -130,6 +134,38 @@ def update_reference(args, db_target):
         return {"status": "invalid", "name": sample.name, "message": str(exc)[:240]}
 
 
+def update_backup(args, db_target, state):
+    """Protect completed imports and group closely spaced review decisions."""
+    if not args.auto_backup:
+        return {"status": "disabled"}
+    previous = state.state["backup"]
+    latest = previous.get("latest")
+    if time.monotonic() < state.backup_retry_at and not args.once:
+        return previous
+    try:
+        with closing(connect(db_target)) as conn:
+            revision = report_revision(conn)
+        if revision["status"] not in FINISHED_RUNS:
+            return {"status": "waiting", "latest": latest}
+        if latest and not (args.backup_dir / latest["id"] / FILES[latest["engine"]]).is_file():
+            latest = None
+        if latest and revision == latest["revision"]:
+            return {"status": "ready", "latest": latest}
+        if latest and latest["revision"]["run_id"] == revision["run_id"]:
+            due = datetime.fromisoformat(latest["created_at"]) + timedelta(seconds=90)
+            if datetime.now(timezone.utc) < due and not args.once:
+                return {"status": "scheduled", "latest": latest, "next_at": due.isoformat()}
+        state.update(phase="backing_up", backup={"status": "running", "latest": latest})
+        result = create_backup(db_target, args.backup_dir, trigger="automatic", reuse=True)
+        fields = ("id", "created_at", "verified_at", "engine", "bytes", "counts", "revision", "trigger")
+        return {"status": "ready", "latest": {name:result[name] for name in fields}}
+    except (BackupError, BusyPipelineError, OSError, sqlite3.DatabaseError) as exc:
+        state.backup_retry_at = time.monotonic() + 30
+        message = str(exc) if isinstance(exc, BackupError) else "Die Sicherung wartet auf Datenbank oder Sicherungsordner."
+        print(f"Automatic backup pending: {message}", file=sys.stderr, flush=True)
+        return {"status": "retry", "latest": latest, "message": message}
+
+
 def scan(args, classifier, db_target, previous, retry, state):
     """Run only stable ready folders and back off when processing fails."""
     failures = 0
@@ -217,11 +253,13 @@ def scan(args, classifier, db_target, previous, retry, state):
     state.update(phase="evaluating", active_delivery=None)
     previous_label = state.state["labels"]
     labels = update_reference(args, db_target)
+    previous_backup = state.state["backup"]
+    backup = update_backup(args, db_target, state)
     counts = {name:sum(row["status"] == name for row in deliveries)
               for name in ("complete", "stabilising", "missing", "waiting_previous", "retry")}
     state.update(phase="attention" if counts["retry"] else "waiting", deliveries=deliveries[-40:],
-                 counts=counts, labels=labels, last_scan_at=now())
-    if any("run_id" in row for row in deliveries) or labels != previous_label:
+                 counts=counts, labels=labels, backup=backup, last_scan_at=now())
+    if any("run_id" in row for row in deliveries) or labels != previous_label or backup != previous_backup:
         try:
             with pipeline_lock(db_target), closing(connect(db_target)) as conn:
                 render_report(conn, args.output)
@@ -242,12 +280,15 @@ def main(argv=None):
     parser.add_argument("--model",default=os.getenv("LLM_MODEL"))
     parser.add_argument("--fda",choices=("live","cached","offline"),default="live")
     parser.add_argument("--max-new-comments",type=int)
+    parser.add_argument("--backup-dir", type=Path, default=os.getenv("BACKUP_DIR") or None)
+    parser.add_argument("--auto-backup", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--once",action="store_true")
     args = parser.parse_args(argv)
     if not args.inbox.is_dir():
         parser.error("Inbox directory does not exist.")
     if not 0.1 <= args.interval <= 3600:
         parser.error("--interval must be between 0.1 and 3600 seconds.")
+    args.backup_dir = args.backup_dir or args.output / "backups"
     model = args.model or {"ollama":"qwen2.5:3b","demo":"rules-v1","openai":""}[args.provider]
     url = os.getenv("OLLAMA_URL") if args.provider=="ollama" else os.getenv("LLM_BASE_URL")
     key = os.getenv("LLM_API_KEY") or os.getenv("OPENAI_API_KEY")

@@ -65,3 +65,9 @@ The original dialect detector inferred the separator from a prefix of the entire
 ## Dashboard and workflow in V2.2
 
 Reviewing the running architecture showed that the watcher kept its status in process logs and that a saved evaluation could outlive its corresponding run. The dashboard now reads an atomic watcher status, ties evaluation to the run and labels, and requests full data after relevant changes. The workflow tests cover the order of numbered deliveries, a replaced label file, a second watcher against the same database, and the browser's preflight API. Browser and Compose verification are recorded separately in VALIDATION.md.
+
+## Recovery in V2.3
+
+The V2.2 ZIP included a runnable database copy but there was no application recovery workflow. The new flow uses SQLite online backup and PostgreSQL's native archive utilities. Tests include a committed SQLite change still present in the write-ahead log, an intentionally altered copy, a restored review and a second restore directed at a populated test database. The review UI also keeps a successful save visible if its follow-up refresh fails.
+
+The first PostgreSQL recovery test failed because the archive tried to create the public schema already present in an empty PostgreSQL database. The recovery command now skips that single schema-creation entry and restores its contents in one transaction. A fresh PostgreSQL 16 test recovered the review history, analysis versions and import receipts. The repository checks run this recovery test alongside the normal import and dashboard checks.

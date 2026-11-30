@@ -21,6 +21,7 @@
       <a href="#all">Kommentare</a>
       <a href="#runs">Lieferungen</a>
       <a href="#evaluation">Modellvergleich</a>
+      <a href="#backups">Sicherungen</a>
     </nav>
     <button class="side-action" type="button" id="show-code">Code verstehen <span aria-hidden="true">↗</span></button>
   </aside>
@@ -84,6 +85,7 @@
       </div>
       <div class="toolrow">
         <label>Prüfstatus<select id="review-filter"><option value="open">Offen</option><option value="all">Alle Prüffälle</option><option value="closed">Bearbeitet</option></select></label>
+        <label>Prüfgrund<select id="review-reason"><option value="all">Alle Gründe</option><option value="flag">Sicherheitshinweis</option><option value="waiting">Analyse offen</option><option value="data">Datenlücke</option><option value="changed">Erneut geöffnet</option></select></label>
         <button class="button" type="button" id="review-export">Prüfverlauf als CSV</button>
       </div>
       <div id="review-rows"></div>
@@ -145,6 +147,22 @@
         <button type="button" class="help" data-help="eval" aria-label="Labelvergleich erklären">?</button>
       </div>
       <div id="evaluation-data"></div>
+    </section>
+    <section id="backups" data-screen class="panel" aria-labelledby="backup-title" hidden>
+      <div class="section-head">
+        <h2 id="backup-title">Wiederherstellungspunkte</h2>
+        <button type="button" class="help" data-help="backup" aria-label="Sicherungen erklären">?</button>
+      </div>
+      <div id="backup-summary"></div>
+      <div class="actions compact" id="backup-actions" hidden>
+        <button type="button" class="button primary" id="backup-create">Sicherung erstellen</button>
+      </div>
+      <p id="backup-message" class="status-message" role="status" hidden></p>
+      <div id="backup-list"></div>
+      <details class="section-details"><summary>Wiederherstellung</summary>
+        <p class="muted">Die Anleitung im Projektpaket zeigt, wie du zuerst eine neue SQLite-Datei oder eine leere PostgreSQL-Datenbank wiederherstellst.</p>
+        <button type="button" class="button" data-help="restore">Wiederherstellung erklären</button>
+      </details>
     </section>
     <noscript><p class="notice">Für die interaktive Auswertung ist JavaScript erforderlich. Die Daten stehen auch in der Ergebnis-CSV.</p></noscript>
   </main>

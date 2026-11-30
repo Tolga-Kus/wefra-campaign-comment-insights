@@ -51,6 +51,11 @@ PURPOSES = {
     "update_reference": "Vergleicht die Referenzlabels neu, wenn sich der letzte fertige Lauf oder die Referenzdatei ändert.",
     "delivery_order": "Sortiert nummerierte Lieferungen nach ihrer Zahl.",
     "report_revision": "Liest Kennungen des jüngsten Laufs und der jüngsten Prüfentscheidung für die Aktualisierung.",
+    "create_backup": "Kopiert den Datenbankstand konsistent und veröffentlicht die Sicherung erst nach der Prüfung.",
+    "verify_backup": "Prüft Dateigröße, Prüfsumme und Datenbankstruktur eines vorhandenen Wiederherstellungspunkts.",
+    "restore_backup": "Stellt die Datenbank in einer neuen SQLite-Datei oder einer leeren PostgreSQL-Datenbank wieder her.",
+    "update_backup": "Sichert einen abgeschlossenen Lauf und fasst schnell aufeinanderfolgende Prüfentscheidungen zusammen.",
+    "backup_facts": "Erfasst die Datensatzzahlen und den letzten Lauf für den Vergleich nach der Wiederherstellung.",
     "active_evaluation": "Zeigt, ob eine Auswertung zum aktuellen Lauf gehört, und hält frühere Ergebnisse sichtbar.",
     "workflow": "Liefert Status des Ordnerwächters, Datenbanktyp und Verfügbarkeit der Vorprüfung.",
     "main": "Liest Startoptionen ein und verbindet sie mit dem jeweiligen Programmeinstieg.",
@@ -70,6 +75,9 @@ PURPOSES = {
     "navigate": "Verknüpft die Navigation mit der Zurück-Taste des Browsers.",
     "renderOverview": "Zeigt die nächste Aufgabe und die Zahlen des letzten Imports.",
     "renderWorkflow": "Zeigt den letzten Status des Ordnerwächters, fehlende Dateien und Wiederholungen.",
+    "renderBackups": "Zeigt vorhandene Sicherungen, den gesicherten Lauf und die Zahl der enthaltenen Entscheidungen.",
+    "requestBackup": "Startet eine Sicherung oder prüft eine vorhandene Datei über den lokalen Server.",
+    "reviewSelection": "Sortiert Prüffälle und wendet die ausgewählte Kombination aus Status und Prüfgrund an.",
     "renderPreflight": "Zeigt die vom Server gelieferten Dateiprüfungen und deren Gründe.",
     "requestPreflight": "Startet die Prüfung des eingerichteten Ordners über den lokalen Server.",
     "revisionKey": "Erkennt, ob sich ein Lauf, ein Prüfergebnis oder der Modellvergleich geändert hat.",
@@ -227,7 +235,7 @@ def javascript_reference(source):
 
 def code_catalog():
     """Include source, tests, prompts and configuration. Exclude credentials and data files."""
-    paths = [ROOT / file for file in ("main.py", "app.py", "start_demo.py", "evaluate.py", "watch.py", "check_deliveries.py",
+    paths = [ROOT / file for file in ("main.py", "app.py", "start_demo.py", "evaluate.py", "watch.py", "check_deliveries.py", "backup.py",
              "compose.yaml", "Dockerfile", ".github/workflows/checks.yml")]
     for folder in ("campaign_insights", "scripts", "tests"):
         paths.extend(sorted((ROOT / folder).glob("*.py")))
@@ -274,4 +282,6 @@ HELP = {
     "eval":help_item("Wie wurde die Analyse bewertet?", "Referenzlabels werden mit der Vorhersage verglichen. Verpasste Sicherheitshinweise, Fehlalarme und nicht auswertbare Fälle bleiben sichtbar. Eine kleine Entwicklungsstichprobe misst keine Leistung im Produktiveinsatz.", "evaluate.py", "evaluate"),
     "automation":help_item("Wie startet die Verarbeitung automatisch?", "Der Ordnerwächter prüft den Eingang regelmäßig und wartet auf alle vier CSV-Dateien mit stabilem Inhalt. Fehlende Dateien und erneute Versuche erscheinen im Status. Für eine fertig verarbeitete Lieferung speichert er einen Beleg und aktualisiert den Vergleich mit den Referenzlabels.", "watch.py", "scan"),
     "docker":help_item("Was startet Docker Compose?", "Compose startet PostgreSQL, die lokale Weboberfläche und den Ordnerwächter. Der Datenbankdienst meldet seine Bereitschaft, bevor die anderen Dienste starten.", "compose.yaml", None),
+    "backup":help_item("Was wird gesichert?", "Die Sicherung enthält die Datenbank mit Kommentaren, Modellversionen, Prüfentscheidungen, Laufhistorie und openFDA-Daten. Zu jeder Datei gehören eine Prüfsumme und die Datensatzzahlen.", "campaign_insights/backups.py", "create_backup"),
+    "restore":help_item("Wie stelle ich eine Sicherung wieder her?", "Die Projektanleitung zeigt die Wiederherstellung in eine neue SQLite-Datei oder eine leere PostgreSQL-Datenbank. So kannst du den wiederhergestellten Stand öffnen und Vergleiche durchführen.", "campaign_insights/backups.py", "restore_backup"),
 }
