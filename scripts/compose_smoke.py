@@ -31,7 +31,9 @@ def main():
         try:
             status,data=request(args.origin,"/api/state")
             state=json.loads(data)
-            if status==200 and len(state["data"]["rows"])==22 and len(state["data"]["runs"])>=2:
+            if (status == 200 and len(state["data"]["rows"]) == 22 and len(state["data"]["runs"]) >= 2
+                    and (state.get("evaluation") or {}).get("current_run")
+                    and (state["data"].get("automation") or {}).get("labels", {}).get("status") == "ready"):
                 break
         except (urllib.error.URLError,TimeoutError,json.JSONDecodeError):
             pass
@@ -39,12 +41,20 @@ def main():
     else:
         raise AssertionError("The watcher did not process both example deliveries.")
     runs=state["data"]["runs"]
+    assert state["data"]["database"] == "PostgreSQL"
+    assert state["evaluation"]["labelled"] == 20 and state["evaluation"]["scored"] == 19
+    assert state["data"]["automation"]["counts"]["complete"] == 2
+    status, progress = request(args.origin, "/api/progress")
+    current = json.loads(progress)
+    assert status == 200 and current["revision"] == state["data"]["revision"] and "rows" not in current
     assert runs[0]["summary"]["classification"]["attempted"]==4,runs
     assert runs[0]["summary"]["classification"]["cache_hits"]==18,runs
     comments=state["data"]["rows"]
     comment=next(row for row in comments if row["id"]=="c001")
     assert len(comment["history"])==2,comment
     token=state["review_token"]
+    status, preflight = request(args.origin, "/api/preflight", {}, token)
+    assert status == 200 and json.loads(preflight)["input_ready"]
     review={"comment_id":"c001","version_id":comment["version_id"],"decision":"escalate",
             "note":"Synthetic case checked by the integration smoke test.","reviewer":"Test"}
     assert request(args.origin,"/api/review",review,None)[0]==403
@@ -64,7 +74,8 @@ def main():
     decisions=list(csv.DictReader(io.StringIO(raw.decode("utf-8"))))
     assert status==200 and any(x["comment_id"]=="c001" and x["decision"]=="escalate" for x in decisions)
     print(json.dumps({"comments":22,"new_analyses_on_delivery_2":4,"reused":18,
-                      "saved_review":"verified","previous_version":"retained","csv_columns":5}))
+                      "saved_review":"verified","previous_version":"retained","csv_columns":5,
+                      "watcher":"verified","preflight":"verified","automatic_evaluation":"19/20"}))
 
 if __name__=="__main__":
     main()

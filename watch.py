@@ -6,17 +6,67 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
+import signal
 import sqlite3
 import sys
 import tempfile
+from threading import Event, Lock, Thread
 import time
 
 from campaign_insights.db import connect
 from campaign_insights.fda import now
 from campaign_insights.ingest import TABLES, DataError, digest
 from campaign_insights.llm import Classifier, ModelError
+from campaign_insights.locks import BusyPipelineError, pipeline_lock
 from campaign_insights.pipeline import PipelineError, run
+from campaign_insights.report import FINISHED_RUNS, atomic_text, read_json_object, render_report, report_revision
+from evaluate import evaluate
 from main import load_env
+
+
+class WatchStatus:
+    """Share an atomic heartbeat with the dashboard, including during long model requests."""
+
+    def __init__(self, args):
+        self.path = args.output / "automation.json"
+        self.interval = min(8, max(1, args.interval))
+        self.stop = Event()
+        self.lock = Lock()
+        self.thread = Thread(target=self.heartbeat, daemon=True)
+        self.state = {"mode": "once" if args.once else "continuous", "phase": "starting",
+                      "inbox": args.inbox.name, "poll_seconds": args.interval,
+                      "heartbeat_seconds": self.interval, "started_at": now(),
+                      "deliveries": [], "counts": {}, "labels": {"status": "waiting"}}
+        self.write_failed = False
+
+    def update(self, **changes):
+        """Publish the most recent owner state as one replace operation."""
+        with self.lock:
+            self.state.update(changes, heartbeat_at=now())
+            try:
+                atomic_text(self.path, json.dumps(self.state, ensure_ascii=False))
+                self.write_failed = False
+            except OSError as exc:
+                if not self.write_failed:
+                    print(f"Cannot write watcher status: {type(exc).__name__}.", file=sys.stderr, flush=True)
+                self.write_failed = True
+
+    def heartbeat(self):
+        """Keep the status fresh even when the import is waiting for inference."""
+        while not self.stop.wait(self.interval):
+            self.update()
+
+    def __enter__(self):
+        self.update()
+        self.thread.start()
+        return self
+
+    def __exit__(self, kind, value, trace):
+        self.stop.set()
+        self.thread.join()
+        phase = "stopped" if kind is KeyboardInterrupt else "failed" if kind else self.state["phase"]
+        self.update(phase=phase, stopped_at=now(), active_delivery=None)
 
 def read_delivery(folder):
     """Read the candidate's exact bytes for a stable input snapshot."""
@@ -44,36 +94,99 @@ def save_receipt(conn, source_key, fingerprint, config):
           VALUES(?,?,?,?) ON CONFLICT(source_key,content_hash,config_hash) DO NOTHING""",
           (source_key,fingerprint,config,now()))
 
-def scan(args, classifier, db_target, previous, retry):
+def delivery_order(folder):
+    """Place numbered deliveries in numeric order and named folders after them."""
+    number = re.fullmatch(r"delivery_(\d{1,18})", folder.name, flags=re.IGNORECASE)
+    return (number is None, int(number[1]) if number else 0, folder.name.casefold(), folder.name)
+
+
+def update_reference(args, db_target):
+    """Re-evaluate after a changed label file or a completed analysis revision."""
+    sample = args.inbox / "labelled_sample.csv"
+    if not sample.is_file() or sample.is_symlink():
+        return {"status": "missing", "name": sample.name}
+    path = args.output / "evaluation.auto.json"
+    try:
+        checksum = hashlib.sha256(sample.read_bytes()).hexdigest()
+        with closing(connect(db_target)) as conn:
+            revision = report_revision(conn)
+        if revision["status"] not in FINISHED_RUNS:
+            return {"status": "waiting", "name": sample.name}
+        cached = read_json_object(path)
+        if not cached or (cached.get("evaluated_run_id"), cached.get("evaluated_run_status"), cached.get("label_sha256")) != (
+                revision["run_id"], revision["status"], checksum):
+            cached = evaluate(db_target, sample)
+            if cached["evaluated_run_id"] != revision["run_id"] or cached["evaluated_run_status"] != revision["status"]:
+                return {"status": "waiting", "name": sample.name}
+            if hashlib.sha256(sample.read_bytes()).hexdigest() != checksum:
+                return {"status": "waiting", "name": sample.name}
+            cached.pop("cases")
+            cached["label_sha256"] = checksum
+            atomic_text(path, json.dumps(cached, ensure_ascii=False, indent=2) + "\n")
+        return {"status": "ready" if cached["labelled"] else "empty", "name": sample.name,
+                "evaluated_run_id": cached["evaluated_run_id"], "evaluated_at": cached["evaluated_at"],
+                "labelled": cached["labelled"], "scored": cached["scored"]}
+    except (OSError, ValueError, sqlite3.DatabaseError) as exc:
+        return {"status": "invalid", "name": sample.name, "message": str(exc)[:240]}
+
+
+def scan(args, classifier, db_target, previous, retry, state):
     """Run only stable ready folders and back off when processing fails."""
     failures = 0
     config = digest([classifier.config_hash,args.fda])
-    for folder in sorted(args.inbox.iterdir()):
+    deliveries = []
+    present = set()
+    earlier_unready = None
+    state.update(phase="scanning", active_delivery=None)
+    for folder in sorted(args.inbox.iterdir(), key=delivery_order):
         if not folder.is_dir() or folder.is_symlink() or folder.name.startswith("."):
             continue
+        numbered = not delivery_order(folder)[0]
         key = str(folder.resolve())
+        delivery = {"name": folder.name, "status": "stabilising"}
+        deliveries.append(delivery)
         try:
             data = read_delivery(folder)
         except OSError as exc:
             print(f"Cannot read delivery {folder.name}: {type(exc).__name__}",file=sys.stderr,flush=True)
+            delivery.update(status="retry", message="CSV-Dateien konnten nicht gelesen werden.")
+            if numbered and earlier_unready is None:
+                earlier_unready = folder.name
             failures += 1
             continue
         if data is None:
             previous.pop(key,None)
+            missing = [f"{name}.csv" for name in TABLES
+                       if not (folder / f"{name}.csv").is_file() or (folder / f"{name}.csv").is_symlink()]
+            delivery.update(status="missing", missing_files=missing)
+            if numbered and earlier_unready is None:
+                earlier_unready = folder.name
             continue
         fingerprint = signature(data)
+        retry_key = (key,fingerprint)
+        present.add(retry_key)
         stable = args.once or previous.get(key) == fingerprint
         previous[key] = fingerprint
+        if numbered and earlier_unready:
+            delivery.update(status="waiting_previous", previous_delivery=earlier_unready)
+            continue
         if not stable:
+            if numbered:
+                earlier_unready = folder.name
             continue
-        retry_key = (key,fingerprint)
-        attempts, next_attempt = retry.get(retry_key,(0,0))
+        attempts, next_attempt, blocks_later = retry.get(retry_key,(0,0,False))
         if not args.once and time.monotonic() < next_attempt:
+            delivery.update(status="retry", retry_seconds=max(1, round(next_attempt-time.monotonic())))
+            if numbered and blocks_later:
+                earlier_unready = folder.name
             continue
+        imported = False
         try:
             with closing(connect(db_target)) as conn:
                 if completed(conn,key,fingerprint,config):
+                    delivery.update(status="complete")
                     continue
+            state.update(phase="processing", active_delivery=folder.name)
             with tempfile.TemporaryDirectory(prefix="campaign-delivery-") as temp:
                 snapshot = Path(temp) / folder.name
                 snapshot.mkdir()
@@ -81,17 +194,39 @@ def scan(args, classifier, db_target, previous, retry):
                     (snapshot/filename).write_bytes(content)
                 summary = run(snapshot,db_target,args.output,classifier,args.fda,
                               max_new_comments=args.max_new_comments)
+            imported = True
             if summary["status"] == "incomplete":
-                raise PipelineError("Incomplete analysis. The delivery remains eligible for retry.")
+                raise PipelineError("Analyse oder openFDA-Abruf noch offen.")
             with closing(connect(db_target)) as conn:
                 save_receipt(conn,key,fingerprint,config)
             retry.pop(retry_key,None)
+            delivery.update(status="complete", run_id=summary["run_id"])
             print(json.dumps({"delivery":folder.name,**summary},ensure_ascii=False),flush=True)
         except (PipelineError,DataError,OSError,sqlite3.DatabaseError) as exc:
             failures += 1
             delay = min(300, max(5,args.interval) * 2**min(attempts,6))
-            retry[retry_key] = (attempts+1,time.monotonic()+delay)
+            retry[retry_key] = (attempts+1,time.monotonic()+delay, not imported)
+            delivery.update(status="retry", retry_seconds=delay, message=str(exc)[:240])
+            if numbered and not imported:
+                earlier_unready = folder.name
             print(f"Delivery {folder.name} pending: {exc}. Retry delay {delay:g} seconds.",file=sys.stderr,flush=True)
+    for key in retry.keys() - present:
+        del retry[key]
+    for key in previous.keys() - {name for name, _ in present}:
+        del previous[key]
+    state.update(phase="evaluating", active_delivery=None)
+    previous_label = state.state["labels"]
+    labels = update_reference(args, db_target)
+    counts = {name:sum(row["status"] == name for row in deliveries)
+              for name in ("complete", "stabilising", "missing", "waiting_previous", "retry")}
+    state.update(phase="attention" if counts["retry"] else "waiting", deliveries=deliveries[-40:],
+                 counts=counts, labels=labels, last_scan_at=now())
+    if any("run_id" in row for row in deliveries) or labels != previous_label:
+        try:
+            with pipeline_lock(db_target), closing(connect(db_target)) as conn:
+                render_report(conn, args.output)
+        except (BusyPipelineError, OSError, sqlite3.DatabaseError) as exc:
+            print(f"Cannot refresh the standalone report: {exc}", file=sys.stderr, flush=True)
     return failures
 
 def main(argv=None):
@@ -123,13 +258,19 @@ def main(argv=None):
     target = args.database_url or args.db or (args.output / "insights.sqlite")
     previous, retries = {}, {}
     try:
-        while True:
-            failures=scan(args,classifier,target,previous,retries)
-            if args.once:
-                return 2 if failures else 0
-            time.sleep(args.interval)
+        with pipeline_lock(target, watcher=True), WatchStatus(args) as state:
+            while True:
+                failures=scan(args,classifier,target,previous,retries,state)
+                if args.once:
+                    state.update(phase="attention" if failures else "finished")
+                    return 2 if failures else 0
+                time.sleep(args.interval)
     except KeyboardInterrupt:
         return 0
+    except (BusyPipelineError, OSError, sqlite3.DatabaseError) as exc:
+        print(str(exc), file=sys.stderr, flush=True)
+        return 2
 
 if __name__=="__main__":
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     raise SystemExit(main())

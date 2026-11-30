@@ -12,20 +12,31 @@ ROOT=Path(__file__).resolve().parents[1]
 
 def check_layout(page,width):
     """Exercise controls and verify the page fits its viewport."""
-    page.locator("#all-rows .case-row").first.wait_for()
     expect(page.locator("#metrics .number").first).to_have_text("22")
+    expect(page.locator("#screen-title")).to_have_text("Übersicht")
+    expect(page.locator("#review")).to_be_hidden()
     page.select_option("#product","prod01")
     assert int(page.locator("#metrics .number").first.inner_text())<22
     page.click("#reset")
     page.fill("#search","Herzrasen")
     expect(page.locator("#metrics .number").first).to_have_text("1")
-    assert page.locator("#review-rows .case-row").count()==1
+    page.get_by_role("link", name="Prüfliste öffnen").click()
+    expect(page.locator("#screen-title")).to_have_text("Prüfliste")
+    page.select_option("#review-filter","all")
+    expect(page.locator("#review-rows .case-row")).to_have_count(1)
+    expect(page.get_by_role("button", name="Fall prüfen c001")).to_be_visible()
+    expect(page.locator("#overview")).to_be_hidden()
+    assert not page.evaluate("document.documentElement.scrollWidth > innerWidth"),width
+    page.go_back()
+    expect(page.locator("#screen-title")).to_have_text("Übersicht")
     page.click("#reset")
     expect(page.locator("#metrics .number").first).to_have_text("22")
     assert not page.evaluate("document.documentElement.scrollWidth > innerWidth"),width
 
 def check_code(page):
     """Open a contextual explanation, jump to real code and inspect a line."""
+    page.get_by_role("link", name="Lieferungen", exact=True).click()
+    expect(page.locator("#filters")).to_be_hidden()
     page.get_by_role("button",name="Laufhistorie erklären").click()
     page.get_by_role("heading",name="Was zeigt der Laufverlauf?").wait_for()
     page.get_by_role("button",name="Zugehörigen Code zeigen").click()
@@ -47,6 +58,8 @@ def check_code(page):
 
 def check_review(page):
     """Save a version-bound decision, reload and find it in the CSV export."""
+    page.locator('#screen-nav a[href="#review"]').click()
+    page.select_option("#review-filter","all")
     page.fill("#search","Herzrasen")
     page.get_by_role("button",name="Fall prüfen c001").click()
     assert "Herzrasen" in page.locator("#drawer-body blockquote").first.inner_text()
@@ -62,14 +75,32 @@ def check_review(page):
     page.select_option("#review-filter","closed")
     page.get_by_role("button",name="Fall prüfen c001").wait_for()
     with page.expect_download() as event:
-        page.get_by_role("button",name="Prüfverlauf exportieren").click()
+        page.get_by_role("button",name="Prüfverlauf als CSV").click()
     download=event.value
     rows=list(csv.DictReader(io.StringIO(Path(download.path()).read_text(encoding="utf-8"))))
     assert any(row["comment_id"]=="c001" and row["decision"]=="dismiss" for row in rows)
+    page.get_by_role("link",name="Übersicht",exact=True).click()
     with page.expect_download() as event:
         page.get_by_role("button",name="Kampagnen als CSV").click()
     rollup=list(csv.DictReader(io.StringIO(Path(event.value.path()).read_text(encoding="utf-8"))))
     assert sum(int(row["comments"]) for row in rollup)==22
+
+def check_workflow(page, live):
+    """Follow the actual connection to preflight and the automatic reference result."""
+    page.get_by_role("link",name="Lieferungen",exact=True).click()
+    expect(page.get_by_role("heading",name="Ordnerwächter")).to_be_visible()
+    if live:
+        expect(page.locator("#delivery-board")).to_contain_text("delivery_2", timeout=15000)
+        page.get_by_role("button",name="Lieferungen vorprüfen").click()
+        expect(page.locator("#preflight-result")).to_contain_text("Beide Lieferungen sind einlesbar.")
+        expect(page.locator("#preflight-result")).to_contain_text("20 gültige Labels")
+    else:
+        expect(page.get_by_role("button",name="Lieferungen vorprüfen")).to_be_hidden()
+    page.get_by_role("link",name="Modellvergleich",exact=True).click()
+    expect(page.get_by_role("heading",name="Referenzstichprobe")).to_be_visible()
+    expect(page.locator("#evaluation-data")).to_contain_text("19 / 20", timeout=15000)
+    if live:
+        expect(page.locator("#evaluation-data")).to_contain_text("Vergleich zum letzten Lauf")
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
@@ -78,7 +109,8 @@ def main():
     parser.add_argument("--browser",default=os.getenv("CAMPAIGN_CHROMIUM"),
                         help="Optional Chromium executable. Default: Playwright Chromium.")
     args=parser.parse_args()
-    address=args.report if args.report.startswith("http://") else Path(args.report).resolve().as_uri()
+    live = args.report.startswith("http://")
+    address = args.report if live else Path(args.report).resolve().as_uri()
     results=[]
     with sync_playwright() as p:
         browser=p.chromium.launch(headless=True,executable_path=args.browser)
@@ -88,13 +120,15 @@ def main():
             page.on("pageerror",lambda exc:errors.append(str(exc)))
             page.goto(address)
             check_layout(page,width)
-            check_code(page)
             if args.screenshot and width==1440:
                 page.screenshot(path=str(args.screenshot))
+            check_code(page)
+            check_workflow(page,live)
             if width==390:
                 check_review(page)
             assert not errors,errors
-            results.append({"width":width,"filters":"passed","explanations":"passed",
+            results.append({"width":width,"navigation":"passed","filters":"passed","explanations":"passed",
+                            "workflow":"checked_live" if live else "checked_static",
                             "saved_review":"passed" if width==390 else "not exercised",
                             "page_errors":errors})
             page.close()

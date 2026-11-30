@@ -5,6 +5,7 @@ x-application: &application
       condition: service_healthy
   volumes:
     - state:/state
+    - "${INCOMING_PATH:-./data}:/incoming:ro"
   environment: &database
     DATABASE_URL: 'postgresql://campaign:campaign-demo-local@db:5432/campaign'
   init: true
@@ -26,7 +27,7 @@ services:
 
   web:
     <<: *application
-    command: ["python", "app.py", "--output", "/state", "--host", "0.0.0.0", "--browser-port", "${APP_PORT:-8000}"]
+    command: ["python", "app.py", "--output", "/state", "--host", "0.0.0.0", "--browser-port", "${APP_PORT:-8000}", "--inbox", "${DELIVERY_DIR:-examples}"]
     ports:
       - "127.0.0.1:${APP_PORT:-8000}:8000"
     healthcheck:
@@ -41,9 +42,6 @@ services:
   watcher:
     <<: *application
     command: ["python", "watch.py", "${DELIVERY_DIR:-examples}", "--output", "/state", "--interval", "2", "--fda", "${FDA_MODE:-offline}"]
-    volumes:
-      - state:/state
-      - "${INCOMING_PATH:-./data}:/incoming:ro"
     environment:
       <<: *database
       LLM_PROVIDER: "${LLM_PROVIDER:-demo}"

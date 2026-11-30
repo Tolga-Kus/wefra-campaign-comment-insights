@@ -1,11 +1,13 @@
 """Behavioural regressions for review, audit and saved analyses."""
 import csv
 from contextlib import closing
+import http.client
 import json
 from pathlib import Path
 import shutil
 import sqlite3
 import tempfile
+from threading import Thread
 import unittest
 from unittest.mock import patch
 
@@ -14,9 +16,10 @@ from campaign_insights.explain import code_catalog
 from campaign_insights.fda import enrich, now
 from campaign_insights.http import RequestError
 from campaign_insights.llm import Classifier
+from app import ReviewServer
 from campaign_insights.locks import pipeline_lock
 from campaign_insights.pipeline import PipelineError, run
-from campaign_insights.report import report_data
+from campaign_insights.report import active_evaluation, report_data
 from campaign_insights.reviews import ReviewConflict, record_review
 from check_deliveries import check_deliveries
 from evaluate import compare, evaluate
@@ -59,6 +62,94 @@ class DeliveryCheckTests(unittest.TestCase):
             result = check_deliveries(root)
         self.assertTrue(result["input_ready"])
         self.assertEqual(result["labelled_sample"]["status"], "invalid")
+
+
+class WorkflowStatusTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.inbox = self.root / "incoming"
+        shutil.copytree(ROOT / "examples", self.inbox)
+        self.output = self.root / "output"
+        self.db = self.output / "insights.sqlite"
+
+    def scan(self):
+        args = [str(self.inbox), "--output", str(self.output), "--provider", "demo", "--fda", "offline", "--once"]
+        with patch("builtins.print"), patch.dict("os.environ", {"DATABASE_URL":""}):
+            self.assertEqual(watch_main(args), 0)
+        return json.loads((self.output / "automation.json").read_text(encoding="utf-8"))
+
+    def test_following_numbered_delivery_waits_for_missing_files(self):
+        (self.inbox / "delivery_1" / "comments.csv").unlink()
+        status = self.scan()
+        first, second = status["deliveries"]
+        self.assertEqual(first["missing_files"], ["comments.csv"])
+        self.assertEqual(second["status"], "waiting_previous")
+        self.assertEqual(second["previous_delivery"], "delivery_1")
+        shutil.copyfile(ROOT / "examples" / "delivery_1" / "comments.csv", self.inbox / "delivery_1" / "comments.csv")
+        status = self.scan()
+        self.assertEqual(status["counts"]["complete"], 2)
+        with closing(connect(self.db)) as conn:
+            self.assertEqual([row[0] for row in conn.execute("SELECT delivery FROM runs ORDER BY id")], ["delivery_1", "delivery_2"])
+
+    def test_changed_label_file_recomputes_without_reprocessing_csvs(self):
+        first = self.scan()
+        self.assertEqual(first["labels"]["scored"], 19)
+        self.assertEqual(first["labels"]["evaluated_run_id"], 2)
+        self.assertEqual(first["labels"], self.scan()["labels"])
+        sample = self.inbox / "labelled_sample.csv"
+        original = sample.read_text(encoding="utf-8")
+        with sample.open("w", encoding="utf-8", newline="") as stream:
+            writer = csv.writer(stream)
+            writer.writerows(list(csv.reader(original.splitlines()))[:2])
+        second = self.scan()["labels"]
+        self.assertEqual(second["labelled"], 1)
+        self.assertNotEqual(second["evaluated_at"], first["labels"]["evaluated_at"])
+        evaluation = active_evaluation(self.output, 2, "demo")
+        self.assertTrue(evaluation["current_run"])
+        self.assertEqual(evaluation["sample_kind"], "synthetic")
+        self.assertFalse(active_evaluation(self.output, 3, "running")["current_run"])
+        self.assertIn('"labelled":1', (self.output / "report.html").read_text(encoding="utf-8"))
+        with closing(connect(self.db)) as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0], 2)
+
+    def test_second_watcher_cannot_write_status_while_owner_runs(self):
+        with pipeline_lock(self.db, watcher=True), patch("builtins.print"):
+            result = watch_main([str(self.inbox), "--db", str(self.db), "--output", str(self.output),
+                                 "--provider", "demo", "--once"])
+        self.assertEqual(result, 2)
+        self.assertFalse((self.output / "automation.json").exists())
+
+    def test_serves_watcher_revision_and_local_preflight_from_the_same_workspace(self):
+        self.scan()
+        with ReviewServer(("127.0.0.1", 0), self.db, self.output, inbox=self.inbox) as server:
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            port = server.server_address[1]
+            def request(method, path, body=None, headers=None):
+                with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as client:
+                    client.request(method, path, body, headers or {})
+                    response = client.getresponse()
+                    return response.status, json.loads(response.read())
+            try:
+                _, dashboard = request("GET", "/api/state")
+                code, progress = request("GET", "/api/progress")
+                self.assertEqual(code, 200)
+                self.assertNotIn("rows", progress)
+                self.assertEqual(progress["revision"], dashboard["data"]["revision"])
+                self.assertEqual(progress["database"], "SQLite")
+                self.assertTrue(dashboard["evaluation"]["current_run"])
+                headers = {"Content-Type":"application/json", "Origin":f"http://127.0.0.1:{port}",
+                           "X-Review-Token":dashboard["review_token"]}
+                code, result = request("POST", "/api/preflight", "{}", headers)
+                self.assertEqual(code, 200)
+                self.assertTrue(result["input_ready"])
+                self.assertEqual(result["labelled_sample"]["rows"], 20)
+                self.assertEqual(request("POST", "/api/preflight", '{"folder":"examples"}', headers)[0], 400)
+            finally:
+                server.shutdown()
+                thread.join(timeout=3)
 
 class ReviewAndAuditTests(unittest.TestCase):
     def setUp(self):

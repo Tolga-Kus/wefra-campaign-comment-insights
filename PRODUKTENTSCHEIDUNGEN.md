@@ -11,6 +11,14 @@ Stand der Recherche ist der 30. November 2026. Die Anwendung zielt auf die wiede
 
 Die glaubwürdige Stärke für WEFRA ist der kurze Weg vom wiederkehrenden Export zur nachprüfbaren Antwort. Das Team kann denselben Import erneut ausführen, einen konkreten Fall öffnen und nachvollziehen, welche Daten und Entscheidungen sich geändert haben.
 
+| Aufgabe im Arbeitsalltag | Einstieg | Nutzen für das Team |
+| --- | --- | --- |
+| Die nächste Lieferung kommt an | **Lieferungen** zeigt, was vorliegt, was fehlt und wann der Wächter zuletzt geprüft hat. | Fehler fallen auf, bevor jemand einen langen Modelllauf erwartet. |
+| Eine Fachperson muss Hinweise sichten | **Prüfliste** zeigt Text, Produkt, Kampagne, Grund und frühere Entscheidungen. | Die Fachperson kann eine Entscheidung festhalten und einen geänderten Kommentar erneut prüfen. |
+| WEFRA will Kampagnen auswerten | **Übersicht** zeigt Stimmung und markierte Kommentare. Die Ergebnis-CSV und Kampagnen-CSV lassen sich weiterverwenden. | Ein Team kann Kampagnen vergleichen und die aggregierten Zahlen in sein Reporting übernehmen. |
+| Eine Stichprobe liegt vor | **Modellvergleich** zeigt, welche Referenzfälle zum letzten Lauf vergleichbar waren und ob Signale übersehen wurden. | Das Team kann über Änderungen am Modell oder an den Regeln anhand konkreter Fehler entscheiden. |
+| Ein anderer Entwickler übernimmt | Die README beschreibt SQLite und Docker Compose. **Code verstehen** zeigt die zugehörigen Funktionen. | Der Ablauf lässt sich lokal reproduzieren und im Gespräch nachvollziehen. |
+
 Ein Pilot sollte diese Werte mit repräsentativen Originaldaten messen:
 
 - Zeit von der vollständigen Lieferung bis zur verfügbaren Prüfliste

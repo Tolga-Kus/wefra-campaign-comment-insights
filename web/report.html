@@ -11,91 +11,142 @@
 <a class="skip" href="#main">Zum Inhalt springen</a>
 <div class="shell">
   <aside class="sidebar">
-    <a class="brand" href="#overview"><span class="brand-mark" aria-hidden="true">Ci</span><span>Campaign<br>Comment Insights</span></a>
-    <nav aria-label="Bereiche">
-      <a href="#overview">Übersicht</a>
-      <a href="#review">Menschliche Prüfung <span id="nav-count"></span></a>
-      <a href="#analysis">Kampagnen und Produkte</a>
-      <a href="#all">Alle Kommentare</a>
-      <a href="#runs">Lieferungen und Läufe</a>
+    <a class="brand" href="#overview">
+      <span class="brand-mark" aria-hidden="true">Ci</span>
+      <span>Campaign<br>Comment Insights</span>
+    </a>
+    <nav id="screen-nav" aria-label="Arbeitsbereiche">
+      <a href="#overview" aria-current="page">Übersicht</a>
+      <a href="#review">Prüfliste <span id="nav-count" class="nav-count" hidden></span></a>
+      <a href="#all">Kommentare</a>
+      <a href="#runs">Lieferungen</a>
       <a href="#evaluation">Modellvergleich</a>
     </nav>
     <button class="side-action" type="button" id="show-code">Code verstehen <span aria-hidden="true">↗</span></button>
   </aside>
-  <main id="main">
-    <header id="overview" class="hero">
-      <div class="hero-top">
-        <div id="provenance" class="provenance" aria-live="polite"></div>
-        <button type="button" id="refresh" class="quiet" hidden>Stand aktualisieren</button>
-      </div>
-      <h1>Campaign Comment Insights</h1>
-      <p id="report-context">Kommentare aus Kampagnen auswerten und mögliche Sicherheitshinweise prüfen.</p>
+
+  <main id="main" tabindex="-1">
+    <header class="topbar">
+      <div id="provenance" class="provenance" aria-label="Datenstand"></div>
       <div class="actions">
-        <a class="button primary" href="#review">Prüfliste öffnen</a>
-        <button class="button" type="button" data-help="overview">Übersicht erklären</button>
-        <button class="button" type="button" id="csv">Ergebnis-CSV</button>
-        <button class="help" type="button" data-help="export" aria-label="CSV-Export erklären">?</button>
+        <button type="button" id="refresh" class="button" hidden>Aktualisieren</button>
+        <button type="button" id="csv" class="button">Ergebnis-CSV</button>
       </div>
     </header>
+    <header class="screen-heading">
+      <h1 id="screen-title" tabindex="-1">Übersicht</h1>
+      <p id="report-context">Stimmung nach Kampagne, Sicherheitshinweise und letzter Import.</p>
+    </header>
     <div id="notices" class="notices" aria-live="polite"></div>
-    <form id="filters" class="filters" role="search">
+    <p id="connection-status" class="notice error" role="status" hidden></p>
+
+    <form id="filters" class="filters" role="search" aria-label="Ergebnisse filtern">
       <label>Produkt<select id="product"><option value="">Alle Produkte</option></select></label>
       <label>Kampagne<select id="campaign"><option value="">Alle Kampagnen</option></select></label>
-      <label>Kommentar, ID oder Begründung<input id="search" type="search" placeholder="Kommentare durchsuchen"></label>
+      <label>Kommentare suchen<input id="search" type="search" placeholder="Text, ID oder Begründung"></label>
       <button class="button" id="reset" type="reset">Zurücksetzen</button>
     </form>
-    <div id="metrics" class="metrics" aria-live="polite"></div>
-    <section id="review" class="panel">
+
+    <section id="overview" data-screen aria-label="Auswertungsübersicht">
+      <div id="metrics" class="metrics" aria-live="polite"></div>
+      <div class="overview-grid">
+        <div class="action-panel" id="next-step"></div>
+        <div class="panel activity-card" id="last-activity"></div>
+      </div>
+      <section id="analysis" class="split" aria-label="Kampagnen und Wirkstoffe">
+        <div class="panel">
+          <div class="section-head">
+            <h2>Stimmung je Kampagne</h2>
+            <button type="button" class="help" data-help="sentiment" aria-label="Stimmung erklären">?</button>
+          </div>
+          <div class="legend"><span><i class="pos"></i>Positiv</span><span><i class="neu"></i>Neutral</span><span><i class="neg"></i>Negativ</span><span><i class="open"></i>Analyse offen</span></div>
+          <div id="campaigns"></div>
+          <div class="actions compact">
+            <button type="button" class="button" id="campaign-csv">Kampagnen als CSV</button>
+            <button type="button" class="help" data-help="bi" aria-label="Kampagnenexport erklären">?</button>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="section-head">
+            <h2>Produkte und openFDA</h2>
+            <button type="button" class="help" data-help="fda" aria-label="openFDA erklären">?</button>
+          </div>
+          <div id="products"></div>
+          <p class="note">openFDA zählt spontane Meldungen. Die Zahlen erlauben keine Aussage über Häufigkeit oder Verursachung.</p>
+        </div>
+      </section>
+    </section>
+
+    <section id="review" data-screen class="panel" aria-labelledby="review-title" hidden>
       <div class="section-head">
-        <div><h2>Menschliche Prüfung <span id="review-count" class="counter"></span></h2>
-          <p class="muted">Kommentar, Auswertung und Entscheidung im Zusammenhang prüfen.</p></div>
+        <h2 id="review-title">Prüffälle <span id="review-count" class="counter"></span></h2>
         <button type="button" class="help" data-help="review" aria-label="Menschliche Prüfung erklären">?</button>
       </div>
       <div class="toolrow">
         <label>Prüfstatus<select id="review-filter"><option value="open">Offen</option><option value="all">Alle Prüffälle</option><option value="closed">Bearbeitet</option></select></label>
-        <button class="button" type="button" id="review-export">Prüfverlauf exportieren</button>
+        <button class="button" type="button" id="review-export">Prüfverlauf als CSV</button>
       </div>
       <div id="review-rows"></div>
       <div class="pager" id="review-pager"></div>
     </section>
-    <section id="analysis" class="split">
-      <div class="panel">
-        <div class="section-head"><div><h2>Stimmung je Kampagne</h2><p class="muted">Verteilung nach Filterauswahl</p></div><button type="button" class="help" data-help="sentiment" aria-label="Stimmung erklären">?</button></div>
-        <div class="legend"><span><i class="pos"></i>Positiv</span><span><i class="neu"></i>Neutral</span><span><i class="neg"></i>Negativ</span><span><i class="open"></i>Analyse offen</span></div>
-        <div id="campaigns"></div>
-        <div class="actions compact">
-          <button type="button" class="button" id="campaign-csv">Kampagnen als CSV</button>
-          <button type="button" class="help" data-help="bi" aria-label="Kampagnenexport erklären">?</button>
+
+    <section id="all" data-screen class="panel" aria-labelledby="comments-title" hidden>
+      <div class="section-head">
+        <h2 id="comments-title">Alle Kommentare</h2>
+        <button type="button" class="help" data-help="comments" aria-label="Kommentarzuordnung erklären">?</button>
+      </div>
+      <div id="all-rows"></div>
+      <div class="pager" id="all-pager"></div>
+    </section>
+
+    <section id="runs" data-screen aria-label="Verarbeitung und Datenqualität" hidden>
+      <div class="split operation-grid">
+        <section class="panel">
+          <div class="section-head">
+            <h2>Ordnerwächter</h2>
+            <button type="button" class="help" data-help="automation" aria-label="Ordnerwächter erklären">?</button>
+          </div>
+          <div id="workflow-status"></div>
+          <div id="delivery-board"></div>
+        </section>
+        <section class="panel">
+          <div class="section-head">
+            <h2>CSV-Vorprüfung</h2>
+            <button type="button" class="help" data-help="preflight" aria-label="CSV-Vorprüfung erklären">?</button>
+          </div>
+          <p id="preflight-hint" class="muted">Die Vorprüfung zeigt fehlende Dateien, ungültige Spalten und Hinweise aus dem Import.</p>
+          <button type="button" class="button primary" id="preflight-run" hidden>Lieferungen vorprüfen</button>
+          <div id="preflight-result" class="result-list" aria-live="polite"></div>
+        </section>
+      </div>
+      <section class="panel">
+        <div class="section-head">
+          <h2>Laufverlauf</h2>
+          <button type="button" class="help" data-help="runs" aria-label="Laufhistorie erklären">?</button>
         </div>
-      </div>
-      <div class="panel">
-        <div class="section-head"><div><h2>Produkte und openFDA</h2><p class="muted">Markierte Kommentare und Meldungen zum Wirkstoff</p></div><button type="button" class="help" data-help="fda" aria-label="openFDA erklären">?</button></div>
-        <div id="products"></div>
-      </div>
+        <div id="run-rows"></div>
+        <details class="section-details"><summary id="quality-summary">Datenqualität</summary>
+          <div class="section-head"><p class="muted">Hinweise aus der letzten Lieferung</p><button class="help" type="button" data-help="quality" aria-label="Datenqualität erklären">?</button></div>
+          <div id="issues"></div>
+        </details>
+        <details class="section-details"><summary>Start und Verarbeitung erklären</summary>
+          <div class="actions compact">
+            <button type="button" class="button" data-help="docker">Docker-Aufbau</button>
+            <button type="button" class="button" data-help="cache">Wiederverwendung</button>
+            <button type="button" class="button" data-help="export">CSV-Export</button>
+          </div>
+        </details>
+      </section>
     </section>
-    <section id="all" class="panel">
-      <div class="section-head"><div><h2>Alle Kommentare</h2><p class="muted">Mit Analyseversion und Zuordnung</p></div><button type="button" class="help" data-help="comments" aria-label="Kommentarzuordnung erklären">?</button></div>
-      <div id="all-rows"></div><div class="pager" id="all-pager"></div>
-    </section>
-    <section id="runs" class="panel">
-      <div class="section-head"><div><h2>Lieferungen und Läufe</h2><p class="muted">Importe, Modellaufrufe, Wiederverwendung und Verarbeitungsschritte</p></div><button type="button" class="help" data-help="runs" aria-label="Laufhistorie erklären">?</button></div>
-      <div class="actions compact">
-        <button type="button" class="button" data-help="preflight">CSV-Vorprüfung erklären</button>
-        <button type="button" class="button" data-help="automation">Ordnerwächter erklären</button>
-        <button type="button" class="button" data-help="docker">Docker-Aufbau erklären</button>
-        <button type="button" class="button" data-help="cache">Wiederverwendung erklären</button>
+
+    <section id="evaluation" data-screen class="panel" aria-labelledby="evaluation-title" hidden>
+      <div class="section-head">
+        <h2 id="evaluation-title">Referenzstichprobe</h2>
+        <button type="button" class="help" data-help="eval" aria-label="Labelvergleich erklären">?</button>
       </div>
-      <div id="run-rows"></div>
-      <details class="section-details"><summary id="quality-summary">Datenqualität</summary>
-        <div class="section-head"><p class="muted">Hinweise aus der letzten Lieferung</p><button class="help" type="button" data-help="quality" aria-label="Datenqualität erklären">?</button></div>
-        <div id="issues"></div>
-      </details>
-    </section>
-    <section id="evaluation" class="panel">
-      <div class="section-head"><div><h2>Modellvergleich</h2><p class="muted">Referenzlabels, Treffer und Abweichungen</p></div><button type="button" class="help" data-help="eval" aria-label="Labelvergleich erklären">?</button></div>
       <div id="evaluation-data"></div>
     </section>
-    <footer>Automatisierte Vorprüfung für eine menschliche Fachprüfung. openFDA zählt spontane Meldungen zu Wirkstoffen. Aus diesen Zahlen lassen sich keine Häufigkeit und keine Verursachung ableiten.</footer>
+    <noscript><p class="notice">Für die interaktive Auswertung ist JavaScript erforderlich. Die Daten stehen auch in der Ergebnis-CSV.</p></noscript>
   </main>
 </div>
 <dialog id="drawer" aria-labelledby="drawer-title">

@@ -8,14 +8,16 @@ class BusyPipelineError(RuntimeError):
     """Another process already owns the pipeline lock."""
 
 @contextmanager
-def pipeline_lock(db_path):
-    """Use an OS lock, not a stale PID file; never delete the locked inode."""
+def pipeline_lock(db_path, *, watcher=False):
+    """Keep the long-lived watcher lock separate from the per-import writer lock."""
+    owner = "watcher" if watcher else "pipeline"
+    message = f"Another {owner} is already active for this database."
     if is_postgres(db_path):
         from .postgres import postgres_pipeline_lock
-        with postgres_pipeline_lock(db_path):
+        with postgres_pipeline_lock(db_path, watcher=watcher):
             yield
         return
-    lock_path = Path(str(Path(db_path).resolve()) + ".pipeline.lock")
+    lock_path = Path(str(Path(db_path).resolve()) + f".{owner}.lock")
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     stream = lock_path.open("a+", encoding="utf-8")
     acquired = False
@@ -30,13 +32,13 @@ def pipeline_lock(db_path):
             try:
                 msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
             except OSError as exc:
-                raise BusyPipelineError("Another pipeline is processing this database.") from exc
+                raise BusyPipelineError(message) from exc
         else:
             import fcntl
             try:
                 fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as exc:
-                raise BusyPipelineError("Another pipeline is processing this database.") from exc
+                raise BusyPipelineError(message) from exc
         acquired = True
         stream.seek(0)
         stream.truncate()

@@ -6,6 +6,7 @@ from .db import SCHEMA, V2_SCHEMA, RECEIPT_SCHEMA, SCHEMA_VERSION, SNAPSHOT_COLU
 
 SCHEMA_LOCK = 120742501
 PIPELINE_LOCK = 120742502
+WATCHER_LOCK = 120742503
 
 class Row(dict):
     """Expose named fields and retain the positional access used with SQLite."""
@@ -96,13 +97,15 @@ def connect_postgres(target, initialise=False):
     return conn
 
 @contextmanager
-def postgres_pipeline_lock(target):
+def postgres_pipeline_lock(target, *, watcher=False):
     """Hold a database-scoped session lock across the whole worker run."""
     from .locks import BusyPipelineError
     conn = connect_postgres(str(target))
     try:
-        if not conn.execute("SELECT pg_try_advisory_lock(?)",(PIPELINE_LOCK,)).fetchone()[0]:
-            raise BusyPipelineError("Another pipeline is processing this database.")
+        key = WATCHER_LOCK if watcher else PIPELINE_LOCK
+        if not conn.execute("SELECT pg_try_advisory_lock(?)", (key,)).fetchone()[0]:
+            owner = "watcher" if watcher else "pipeline"
+            raise BusyPipelineError(f"Another {owner} is already active for this database.")
         yield
     finally:
         conn.close()

@@ -61,3 +61,7 @@ AI assistance was used again for the source review, market research, code, walkt
 ## CSV reliability in V2.1.1
 
 The original dialect detector inferred the separator from a prefix of the entire file. A missing trailing cell could cause it to read semicolon or tab headers as one field. A long quoted comment could also extend beyond the prefix and cause a valid export to be rejected. Reproducing both cases with generated CSVs revealed the bug. The header now supplies the separator whenever one can be detected, and the regression tests preserve the long comment and its escaped quotes in full.
+
+## Dashboard and workflow in V2.2
+
+Reviewing the running architecture showed that the watcher kept its status in process logs and that a saved evaluation could outlive its corresponding run. The dashboard now reads an atomic watcher status, ties evaluation to the run and labels, and requests full data after relevant changes. The workflow tests cover the order of numbered deliveries, a replaced label file, a second watcher against the same database, and the browser's preflight API. Browser and Compose verification are recorded separately in VALIDATION.md.

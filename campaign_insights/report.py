@@ -13,6 +13,7 @@ from .llm import SAFETY
 from .reviews import review_state, version_history
 
 ROOT = Path(__file__).resolve().parents[1]
+FINISHED_RUNS = frozenset(("complete", "demo", "offline"))
 
 COLUMNS=("comment_id","topic","sentiment","side_effect_flag","reason")
 REVIEW_COLUMNS=("event_id","comment_id","version_id","decision","note","reviewer","created_at")
@@ -29,6 +30,37 @@ def atomic_text(path: Path,text: str):
     finally:
         if os.path.exists(name):
             os.unlink(name)
+
+def read_json_object(path):
+    """Read an optional JSON object without breaking the report if it cannot be read."""
+    try:
+        value = Path(path).read_text(encoding="utf-8")
+        value = json.loads(value)
+    except (OSError, ValueError):
+        return None
+    return value if isinstance(value, dict) else None
+
+def active_evaluation(output, run_id, run_status):
+    """Choose the newest relevant result and mark it with its run provenance."""
+    output = Path(output)
+    results = []
+    for mode, name in (("manual", "evaluation.json"), ("automatic", "evaluation.auto.json")):
+        result = read_json_object(output / name)
+        if not result or "scored" not in result:
+            continue
+        current = (run_status in FINISHED_RUNS and result.get("evaluated_run_id") == run_id
+                   and result.get("evaluated_run_status") == run_status)
+        results.append({**result, "current_run": current, "evaluation_mode": mode})
+    if not results:
+        return None
+    return max(results, key=lambda result: (result["current_run"], result.get("evaluated_at") or ""))
+
+def report_revision(conn):
+    """Identify the report revision without loading its comment and review histories."""
+    run = conn.execute("SELECT id, status FROM runs ORDER BY id DESC LIMIT 1").fetchone()
+    review = conn.execute("SELECT id FROM review_events ORDER BY id DESC LIMIT 1").fetchone()
+    return {"run_id": run["id"] if run else None, "status": run["status"] if run else "empty",
+            "review_event_id": review["id"] if review else None}
 
 def report_data(conn,summary=None):
     """Collect the current predictions, immutable histories and run measurements."""
@@ -128,7 +160,7 @@ def csv_campaign_metrics(rows, data_origin):
         counts["comments"] += 1
         sentiment = row["sentiment"] if row["status"] in ("ok","demo") else "awaiting_analysis"
         counts[sentiment] += 1
-        counts["flagged"] += int(row["side_effect_flag"])
+        counts["flagged"] += int(row["side_effect_flag"] and sentiment != "awaiting_analysis")
         counts["open_reviews"] += int(row["review_open"])
     return _csv_text(CAMPAIGN_COLUMNS,(
         (*identity,*(counts[key] for key in CAMPAIGN_COLUMNS[4:-1]),data_origin)
@@ -161,6 +193,6 @@ def page_html(data, *, interactive=False, evaluation=None):
 def render_report(conn,output_dir,summary=None):
     """Produce a portable HTML snapshot for review and presentation."""
     data=report_data(conn,summary)
-    evaluation_path=Path(output_dir)/"evaluation.json"
-    evaluation=json.loads(evaluation_path.read_text(encoding="utf-8")) if evaluation_path.is_file() else None
+    data["automation"] = read_json_object(Path(output_dir) / "automation.json")
+    evaluation = active_evaluation(output_dir, data["summary"].get("run_id"), data["summary"].get("status"))
     atomic_text(Path(output_dir)/"report.html",page_html(data,evaluation=evaluation))

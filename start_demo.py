@@ -7,6 +7,16 @@ from pathlib import Path
 
 ROOT=Path(__file__).resolve().parent
 os.chdir(ROOT)
-for delivery in ("delivery_1","delivery_2"):
-    subprocess.run([sys.executable,"main.py",f"examples/{delivery}","--output","output/demo","--provider","demo","--fda","offline"],check=True)
-subprocess.run([sys.executable,"app.py","--output","output/demo","--open-browser"],check=True)
+demo_env = {**os.environ, "DATABASE_URL": ""}
+with subprocess.Popen([sys.executable, "watch.py", "examples", "--output", "output/demo",
+                       "--provider", "demo", "--fda", "offline", "--interval", "2"], env=demo_env) as watcher:
+    try:
+        subprocess.run([sys.executable, "app.py", "--output", "output/demo", "--inbox", "examples",
+                        "--open-browser"], check=True, env=demo_env)
+    finally:
+        if watcher.poll() is None:
+            watcher.terminate()
+            try:
+                watcher.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                watcher.kill()

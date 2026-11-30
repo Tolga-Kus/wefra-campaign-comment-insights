@@ -1,5 +1,18 @@
 # Verification record
 
+## V2.2 | Workspace and automation
+
+| Check | Observed result |
+| --- | --- |
+| Python suite | 50 tests passed. The added cases cover a missing earlier delivery, automatic comparison after a label change, watcher ownership, and the dashboard's preflight API. |
+| Load and reuse | 3,100 synthetic comments in rule-based mode. Repeating the delivery reused 3,100 results without new classifications. |
+| Browser | Chromium passed at 1,440, 390 and 320 pixels. This check covered navigation, search, product filters, help, code links, the live preflight and the reference comparison. At 390 pixels it also checked saved review decisions and CSV downloads. |
+| New arrival | Started the local SQLite dashboard with zero comments and a partial delivery. After the files arrived, the open browser showed 22 comments and a current label comparison without a manual refresh. |
+| Docker Compose | PostgreSQL 16.16, web server and watcher started. The second delivery classified four new or changed inputs and reused 18. The two receipts and two imports persisted through a watcher restart. |
+| Bonus labels | The watcher automatically scored 19 of the 20 synthetic labels after the second delivery. The earlier label for the edited comment was excluded. Replacing the label sample produced a new comparison with no new import. |
+
+The V2.2 Compose and browser tests used the offline demo rules. The packaged HTML uses the results of the earlier real-model and openFDA checks with the same synthetic comments. WEFRA's CSV deliveries and labels are pending.
+
 ## V2.1.1 | Final synthetic-data check
 
 All 46 Python tests passed. The two added regressions cover semicolon and tab files with missing trailing cells and a quoted multiline comment longer than the dialect sample. The input check uses the same parser. The help action, code jump, line explanation and Escape handler were exercised with a JavaScript test DOM. A visual browser run of the added dialog remains unverified.

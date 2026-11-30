@@ -19,6 +19,19 @@ const runNames = {
   failed:"Fehler", demo:"Regelbasierte Demo", offline:"Offline", ok:"Fertig", error:"Fehler"
 };
 const sentimentLabels = {positive:"Positiv",neutral:"Neutral",negative:"Negativ",open:"Analyse offen"};
+const screens = {
+  overview:["Übersicht","Stimmung nach Kampagne, Sicherheitshinweise und letzter Import."],
+  review:["Prüfliste","Markierte Kommentare ansehen, einordnen und die Entscheidung festhalten."],
+  all:["Kommentare","Kommentartext, Kampagne, Produkt und Modellbefund durchsuchen."],
+  runs:["Lieferungen","Dateien vorprüfen und den automatischen Import verfolgen."],
+  evaluation:["Modellvergleich","Modellergebnisse mit vorab vergebenen Bewertungen abgleichen."]
+};
+const issueNames = {
+  duplicate_id:"Doppelte ID", empty_comment:"Leerer Kommentar", invalid_timestamp:"Ungültige Zeitangabe",
+  normalised_value:"Wert bereinigt", unresolved_parent:"Zuordnung fehlt", stale_record:"Älterer Stand verworfen",
+  generated_missing_id:"Technische ID vergeben", rejected_missing_id:"ID fehlt", missing_ingredient:"Wirkstoff fehlt",
+  missing_name:"Name fehlt"
+};
 const fmt = new Intl.NumberFormat("de-DE");
 const percentage = new Intl.NumberFormat("de-DE", {style:"percent",maximumFractionDigits:1});
 const storageKey = "campaign-insights-v2-reviews-" +
@@ -31,6 +44,11 @@ let browserSaved = true;
 let localEvents = readLocalEvents();
 let reviewPage = 0;
 let allPage = 0;
+let activeScreen = "overview";
+let loadedRevision = null;
+let activeLoad = 0;
+let loadSequence = 0;
+let pollBusy = false;
 const pageSize = 20;
 
 function element(tag, text, className) {
@@ -55,6 +73,35 @@ function helpButton(key, label) {
 
 function dateLabel(value) {
   return value ? new Date(value).toLocaleString("de-DE", {dateStyle:"short", timeStyle:"short"}) : "–";
+}
+
+function showScreen(name, focus = false) {
+  const screen = name === "analysis" ? "overview" : name;
+  if (!Object.hasOwn(screens,screen)) return;
+  activeScreen = screen;
+  for (const section of document.querySelectorAll("[data-screen]")) section.hidden = section.id !== screen;
+  for (const link of $("screen-nav").querySelectorAll("a")) {
+    if (link.getAttribute("href") === "#"+screen) link.setAttribute("aria-current","page");
+    else link.removeAttribute("aria-current");
+  }
+  $("filters").hidden = !["overview","all","review"].includes(screen);
+  $("screen-title").textContent = screens[screen][0];
+  $("report-context").textContent = screens[screen][1];
+  if (focus) {
+    $("screen-title").focus({preventScroll:true});
+    window.scrollTo(0,0);
+  }
+}
+
+function navigate(event) {
+  const link = event.target.closest('a[href^="#"]');
+  const name = link?.getAttribute("href")?.slice(1);
+  if (!name || !Object.hasOwn(screens,name) || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  if (name !== activeScreen) {
+    try { history.pushState(null,"","#"+name); } catch { /* The embedded preview may restrict browser history. */ }
+  }
+  showScreen(name,true);
 }
 
 function readLocalEvents() {
@@ -99,8 +146,14 @@ function fillSelect(control, entries, label) {
 
 function setFilters() {
   fillSelect($("product"), [...state.products.map(p => [p.id,p.name]), ["__unassigned","Ohne Produktzuordnung"]], "Alle Produkte");
+  setCampaignFilter();
+}
+
+function setCampaignFilter() {
+  const product = $("product").value;
   const campaigns = new Map();
   for (const row of state.rows) {
+    if (product && !(product === "__unassigned" ? !row.product_id : row.product_id === product)) continue;
     if (row.campaign_id) campaigns.set(row.campaign_id,row.campaign_name);
   }
   fillSelect($("campaign"), campaigns, "Alle Kampagnen");
@@ -112,20 +165,24 @@ function renderProvenance() {
   const kind = summary.dataset_kind === "synthetic" ? "Synthetische Daten" :
     summary.dataset_kind === "supplied" ? "Bereitgestellte Daten" : "Warte auf erste Lieferung";
   const tags = [kind, runNames[summary.status] || "Bereit"];
+  if (state.database) tags.push(state.database);
   if (latest) tags.push(latest.model + " · " + latest.provider);
   $("provenance").replaceChildren(...tags.map(t => element("span",t,"pill")));
   const notices = [];
-  if (summary.dataset_kind === "synthetic") notices.push("Beispieldaten für die Arbeitsprobe.");
   if (state.rows.some(row => row.status === "demo")) notices.push("Regelbasierter Lauf ohne Sprachmodell.");
   if (summary.classification?.budget_limited) notices.push("Das Limit für neue Analysen wurde erreicht. Offene Fälle bleiben in der Prüfliste und können beim nächsten Lauf bearbeitet werden.");
   if (summary.openfda?.failures) notices.push("openFDA-Abruf teilweise fehlgeschlagen. Quelle und Stand stehen am jeweiligen Produkt.");
   $("notices").replaceChildren(...notices.map(n => element("p", n, "notice")));
 }
 
+function modelFlag(row) {
+  return row.side_effect_flag && (row.status === "ok" || row.status === "demo");
+}
+
 function renderMetrics(rows, openCount) {
   const stats = [
     ["Kommentare",rows.length,"comments",""],
-    ["Mögliche Sicherheitshinweise",rows.filter(r => r.side_effect_flag).length,"safety","safety"],
+    ["Markierte Kommentare",rows.filter(modelFlag).length,"safety","safety"],
     ["Offene Prüffälle",openCount,"review","safety"],
     ["Vollständig zugeordnet",rows.filter(r => !r.unresolved).length,"quality",""]
   ];
@@ -136,6 +193,28 @@ function renderMetrics(rows, openCount) {
     metric.append(head, element("strong",fmt.format(value),"number"));
     return metric;
   }));
+}
+
+function renderOverview(pending) {
+  const action = $("next-step");
+  const hasData = Boolean(state.rows.length);
+  const title = pending ? fmt.format(pending) + " offene Prüffälle" : hasData ? "Keine offenen Fälle in der Auswahl" : "Bereit für die erste Lieferung";
+  const description = pending ? "Kommentar, Markierung und Analyseversion stehen im Fall zusammen." : hasData ?
+    "Bearbeitete Entscheidungen bleiben im Prüfverlauf sichtbar." : "Unter Lieferungen siehst du die Eingangsprüfung und den Ordnerwächter.";
+  const link = element("a",hasData ? "Prüfliste öffnen" : "Lieferungen ansehen","button primary");
+  link.href = hasData ? "#review" : "#runs";
+  action.replaceChildren(element("h2",title),element("p",description),link);
+  const last = state.runs[0];
+  const stats = last?.summary?.classification;
+  const card = $("last-activity");
+  card.replaceChildren(element("h2","Letzter Import"));
+  if (!last) {
+    card.append(element("p","Warte auf einen verarbeiteten Ordner.","muted"));
+    return;
+  }
+  card.append(element("p",last.delivery+" · "+(runNames[last.status] || last.status),"activity-name"),
+    element("p",dateLabel(last.finished_at || last.started_at),"muted"));
+  if (stats) card.append(element("p",fmt.format(stats.attempted)+" neu analysiert · "+fmt.format(stats.cache_hits)+" wiederverwendet","activity-counts"));
 }
 
 function renderCampaigns(rows) {
@@ -171,9 +250,12 @@ function renderProducts(rows) {
   const selected = $("product").value;
   for (const product of state.products.filter(p => !selected || selected === p.id)) {
     const card = element("div", null, "product");
-    const count = rows.filter(row => row.product_id === product.id && row.side_effect_flag).length;
+    const productRows = rows.filter(row => row.product_id === product.id);
+    const count = productRows.filter(modelFlag).length;
+    const awaiting = productRows.filter(row => ["pending","error"].includes(row.status)).length;
     card.append(element("h3", product.name), element("span", fmt.format(count) + " markiert", "tag warn"),
       element("p", product.active_ingredient || "Wirkstoff fehlt", "muted"));
+    if (awaiting) card.append(element("p",fmt.format(awaiting)+" Analysen offen","note"));
     const fda = product.fda;
     if (fda?.reactions?.length) {
       card.append(element("p", fda.reactions.slice(0,5).map(r => r.term+" · "+fmt.format(r.count)).join("  /  "), "muted"));
@@ -213,8 +295,9 @@ function renderTable(target, rows, page, review) {
     const entry = element("article",null,"case-row");
     const first = element("div");
     const decision = activeReview(row);
+    const analysed = row.status === "ok" || row.status === "demo";
     first.append(element("strong",row.id),element("br"),element("span",
-      review ? reviewNames[decision.state] : topicNames[row.topic],
+      review ? reviewNames[decision.state] : analysed ? topicNames[row.topic] : "Analyse offen",
       "tag " + (decision.closed ? "ok" : row.side_effect_flag ? "warn" : "")));
     const context = element("div",null,"meta");
     context.append(element("strong",row.product_name || "Produkt offen"),
@@ -273,16 +356,125 @@ function renderRuns() {
   }));
 }
 
+function renderWorkflow() {
+  const status = $("workflow-status");
+  const board = $("delivery-board");
+  const data = state.automation;
+  board.replaceChildren();
+  const preflight = embedded.interactive && state.preflight_available;
+  $("preflight-run").hidden = !preflight;
+  $("preflight-hint").textContent = preflight ?
+    "Prüft die beiden Lieferungen und die optionale Referenzdatei im eingerichteten Ordner. Dafür sind keine KI-Aufrufe nötig." :
+    "Die Vorprüfung ist im lokalen Server mit eingerichtetem Lieferordner verfügbar.";
+  if (!data) {
+    status.replaceChildren(element("p",embedded.interactive ? "Warte auf den ersten Status des Ordnerwächters." :
+      "Diese Vorschau zeigt einen gespeicherten Arbeitsstand.","empty"));
+    return;
+  }
+  const age = (Date.now() - Date.parse(data.heartbeat_at)) / 1000;
+  const fresh = Number.isFinite(age) && age < Math.max(12,(data.heartbeat_seconds || 8)*3);
+  const modes = {starting:"Startet",scanning:"Prüft Dateien",processing:"Verarbeitet",evaluating:"Vergleicht Labels",
+    waiting:"Aktiv · wartet auf Dateien",attention:"Lieferung braucht Aufmerksamkeit",finished:"Einmalscan abgeschlossen",
+    stopped:"Gestoppt",failed:"Unterbrochen"};
+  const archived = !embedded.interactive;
+  const disconnected = !archived && !data.stopped_at && !fresh;
+  const badge = archived ? "Gespeicherter Lauf" : disconnected ? "Seit längerem kein Status" : modes[data.phase];
+  status.replaceChildren(element("span",badge || "Status offen","status-chip"+(disconnected ? " status-hold" : "")));
+  const info = [data.inbox ? "Ordner „"+data.inbox+"“" : "",data.last_scan_at ? "Letzte Prüfung "+dateLabel(data.last_scan_at) : ""].filter(Boolean);
+  if (info.length) status.append(element("p",info.join(" · "),"muted"));
+  if (data.active_delivery && !disconnected) status.append(element("p",data.active_delivery+" wird verarbeitet.","activity-name"));
+  const counts = data.counts || {};
+  if (Object.keys(counts).length) {
+    const row = element("div",null,"workflow-counts");
+    for (const [key,label] of [["complete","verarbeitet"],["missing","unvollständig"],["waiting_previous","warten auf Vorgänger"],["retry","mit Wiederholung"]]) {
+      if (key === "waiting_previous" && !counts[key]) continue;
+      row.append(element("span",fmt.format(counts[key] || 0)+" "+label,"tag"));
+    }
+    status.append(row);
+  }
+  const names = {complete:"Verarbeitet",missing:"Dateien fehlen",stabilising:"Wartet auf stabilen Stand",
+    waiting_previous:"Wartet auf frühere Lieferung",retry:"Wiederholung geplant"};
+  for (const entry of data.deliveries || []) {
+    const row = element("div",null,"delivery-row");
+    const head = element("div",null,"delivery-head");
+    head.append(element("strong",entry.name),element("span",names[entry.status] || entry.status,
+      "tag "+(entry.status === "complete" ? "ok" : "warn")));
+    row.append(head);
+    const reason = entry.missing_files?.join(", ") || entry.previous_delivery || entry.message ||
+      (entry.retry_seconds ? "Erneuter Versuch in ungefähr "+fmt.format(entry.retry_seconds)+" s" : "");
+    if (reason) row.append(element("p",reason,"note"));
+    board.append(row);
+  }
+  if (!board.children.length) board.append(element("p","Im Ordner wurden noch keine Lieferungen erfasst.","empty"));
+}
+
+function renderPreflight(result) {
+  const root = $("preflight-result");
+  const names = {valid:"Importstruktur geprüft",missing:"Dateien fehlen",invalid:"Datei oder Spalte prüfen",
+    check_rows:"Zeilen prüfen",empty:"Leer"};
+  root.replaceChildren(element("p",result.input_ready ? "Beide Lieferungen sind einlesbar." :
+    "Bei der Vorprüfung sind noch Punkte offen.","activity-name"));
+  if (result.error) root.append(element("p",result.error,"notice error"));
+  for (const delivery of result.deliveries || []) {
+    const row = element("div",null,"delivery-row");
+    const head = element("div",null,"delivery-head");
+    head.append(element("strong",delivery.folder),element("span",names[delivery.status] || delivery.status,
+      "tag "+(delivery.status === "valid" ? "ok" : "warn")));
+    row.append(head);
+    const details = delivery.missing_files?.join(", ") || delivery.error;
+    if (details) row.append(element("p",details,"note"));
+    if (delivery.import) row.append(element("p",fmt.format(delivery.import.unresolved_comments)+" offene Kommentarzuordnungen", "note"));
+    if (delivery.issues?.length) {
+      const list = element("ul",null,"issue-list");
+      for (const issue of delivery.issues) list.append(element("li", fmt.format(issue.count)+" × "+(issueNames[issue.issue] || issue.issue)));
+      row.append(list);
+    }
+    root.append(row);
+  }
+  const sample = result.labelled_sample;
+  if (sample) root.append(element("p","Referenzdatei · "+(sample.status === "missing" ? "ausstehend (optional)" :
+    sample.status === "valid" ? fmt.format(sample.rows)+" gültige Labels" : names[sample.status] || sample.status),"note"));
+}
+
+async function requestPreflight() {
+  const control = $("preflight-run");
+  control.disabled = true;
+  $("preflight-result").replaceChildren(element("p","Der Lieferordner wird geprüft …","note"));
+  try {
+    if (!csrfToken) await loadServerState();
+    const response = await fetch("/api/preflight",{
+      method:"POST", headers:{"Content-Type":"application/json","X-Review-Token":csrfToken},body:"{}"
+    });
+    const result = await response.json();
+    if (!response.ok) throw Error(result.error || "Vorprüfung fehlgeschlagen.");
+    renderPreflight(result);
+  } catch (error) {
+    $("preflight-result").replaceChildren(element("p",error.message,"notice error"));
+  } finally {
+    control.disabled = false;
+  }
+}
+
 function renderEvaluation() {
   const root = $("evaluation-data");
   root.replaceChildren();
+  const labels = state.automation?.labels;
+  const messages = {missing:"Im Lieferordner fehlt die optionale Datei labelled_sample.csv.",
+    waiting:"Der Vergleich wartet auf einen abgeschlossenen Import.",invalid:"Die Referenzdatei konnte nicht ausgewertet werden.",
+    empty:"Die Referenzdatei enthält keine Bewertungen."};
+  if (labels?.status && messages[labels.status]) root.append(element("p",messages[labels.status],"notice"));
+  if (labels?.message) root.append(element("p",labels.message,"note"));
   if (!evaluation) {
-    root.append(element("p","Für dieses Paket liegt noch keine Auswertung mit Referenzlabels vor.","empty"));
+    if (!root.children.length) root.append(element("p","Sobald ein Import und gültige Referenzlabels zusammen vorliegen, kann der Vergleich beginnen.","empty"));
     return;
   }
+  const current = evaluation.current_run && (!labels || evaluation.evaluation_mode === "manual" ||
+    (labels.status === "ready" && labels.evaluated_at === evaluation.evaluated_at));
+  const scope = current ? "Vergleich zum letzten Lauf" : "Gespeicherter Vergleich";
+  root.append(element("span",scope,"status-chip"+(current ? "" : " status-hold")));
   const grid = element("div",null,"eval-grid");
   const items = [
-    ["Auswertbare Labels",evaluation.scored],
+    ["Verglichene Labels",fmt.format(evaluation.scored)+" / "+fmt.format(evaluation.labelled)],
     ["Vollständige Übereinstimmung",evaluation.exact_agreement === null ? "–" : percentage.format(evaluation.exact_agreement)],
     ["Übersehene markierte Fälle",evaluation.safety_false_negatives],
     ["Vorsorgliche Fehlalarme",evaluation.safety_false_positives]
@@ -300,6 +492,7 @@ function renderEvaluation() {
     const c = evaluation.comparison;
     root.append(element("p","Modellvergleich auf "+c.shared+" gemeinsamen Fällen · Veränderung bei übersehenen Fällen "+c.false_negative_delta,"muted"));
   }
+  if (evaluation.evaluated_at) root.append(element("p","Geprüft am "+dateLabel(evaluation.evaluated_at),"note"));
   const details = element("details",null,"section-details");
   details.append(element("summary","Abweichungen und fehlende Vergleiche ansehen"));
   for (const item of evaluation.disagreements || []) {
@@ -323,10 +516,13 @@ function render() {
     reviewMode === "closed" ? eligible.filter(row => activeReview(row).closed) : pending;
   queue.sort((a,b) => Number(b.side_effect_flag) - Number(a.side_effect_flag) || a.id.localeCompare(b.id));
   $("review-count").textContent = fmt.format(pending.length) + " offen";
-  $("nav-count").textContent = fmt.format(pending.length);
+  const openTotal = state.rows.filter(row => (row.needs_review || activeReview(row).event) && !activeReview(row).closed).length;
+  $("nav-count").textContent = fmt.format(openTotal);
+  $("nav-count").hidden = !openTotal;
   reviewPage = Math.min(reviewPage, Math.max(0, Math.ceil(queue.length/pageSize)-1));
   allPage = Math.min(allPage, Math.max(0, Math.ceil(rows.length/pageSize)-1));
   renderMetrics(rows,pending.length);
+  renderOverview(pending.length);
   renderTable($("review-rows"),queue,reviewPage,true);
   renderTable($("all-rows"),rows,allPage,false);
   paging($("review-pager"),queue.length,reviewPage,p => {reviewPage=p;render()});
@@ -590,13 +786,56 @@ async function saveReview(data) {
 }
 
 async function loadServerState() {
-  const response = await fetch("/api/state", {cache:"no-store"});
-  if (!response.ok) throw Error("Der lokale Datenstand konnte nicht gelesen werden.");
-  const result = await response.json();
-  state = result.data;
-  evaluation = result.evaluation;
-  csrfToken = result.review_token;
-  refreshView();
+  const request = ++loadSequence;
+  activeLoad = request;
+  try {
+    const response = await fetch("/api/state", {cache:"no-store"});
+    if (!response.ok) throw Error("Der lokale Datenstand konnte nicht gelesen werden.");
+    const result = await response.json();
+    if (activeLoad !== request) return;
+    state = result.data;
+    evaluation = result.evaluation;
+    csrfToken = result.review_token;
+    loadedRevision = revisionKey(state);
+    setConnectionMessage("");
+    refreshView();
+  } finally {
+    if (activeLoad === request) activeLoad = 0;
+  }
+}
+
+function revisionKey(data) {
+  const labels = data.automation?.labels;
+  return JSON.stringify([data.revision?.run_id,data.revision?.status,data.revision?.review_event_id,
+    labels?.status,labels?.evaluated_at]);
+}
+
+function setConnectionMessage(message) {
+  const block = $("connection-status");
+  block.hidden = !message;
+  if (block.textContent !== message) block.textContent = message;
+}
+
+async function pollProgress() {
+  if (pollBusy || activeLoad || document.hidden) return;
+  pollBusy = true;
+  try {
+    const response = await fetch("/api/progress", {cache:"no-store"});
+    if (!response.ok) throw Error("Der Status des lokalen Servers ist gerade nicht verfügbar.");
+    const progress = await response.json();
+    if (activeLoad) return;
+    if (revisionKey(progress) !== loadedRevision && !dialog.open && progress.revision?.status !== "running") {
+      await loadServerState();
+    } else {
+      state.automation = progress.automation;
+      renderWorkflow();
+      setConnectionMessage("");
+    }
+  } catch (error) {
+    setConnectionMessage(error.message);
+  } finally {
+    pollBusy = false;
+  }
 }
 
 function refreshView() {
@@ -604,6 +843,7 @@ function refreshView() {
   renderProvenance();
   render();
   renderRuns();
+  renderWorkflow();
   renderEvaluation();
 }
 
@@ -624,12 +864,23 @@ function downloadCSV(columns, records, filename) {
   setTimeout(()=>URL.revokeObjectURL(url),2000);
 }
 
+function downloadServerCSV(filename) {
+  const link = element("a");
+  link.href = "/" + filename;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+}
+
 function exportClassifications() {
+  if (embedded.interactive) return downloadServerCSV("classified_comments.csv");
   downloadCSV(["comment_id","topic","sentiment","side_effect_flag","reason"],
      state.rows.map(r=>[r.id,r.topic,r.sentiment,r.side_effect_flag,r.reason]),"classified_comments.csv");
 }
 
 function exportReviewEvents() {
+  if (embedded.interactive) return downloadServerCSV("review_events.csv");
   const source = [...state.rows.flatMap(row=>row.review_events), ...localEvents];
   const columns = ["event_id","comment_id","version_id","decision","note","reviewer","created_at"];
   downloadCSV(columns,source.map(event=>[event.id,event.comment_id,event.version_id,event.decision,
@@ -637,6 +888,7 @@ function exportReviewEvents() {
 }
 
 function exportCampaignMetrics() {
+  if (embedded.interactive) return downloadServerCSV("campaign_metrics.csv");
   const groups = new Map();
   for (const row of state.rows) {
     const values = [row.campaign_id,row.campaign_name,row.product_id,row.product_name];
@@ -647,7 +899,7 @@ function exportCampaignMetrics() {
     group.comments += 1;
     const sentiment = ["ok","demo"].includes(row.status) ? row.sentiment : "awaiting_analysis";
     group[sentiment] += 1;
-    group.flagged += Number(row.side_effect_flag);
+    group.flagged += Number(modelFlag(row));
     group.open_reviews += Number((row.needs_review || Boolean(activeReview(row).event)) && !activeReview(row).closed);
   }
   const columns = ["campaign_id","campaign_name","product_id","product_name","comments","positive",
@@ -665,6 +917,7 @@ function resetPages() {
 function resetFilters(event) {
   event.preventDefault();
   $("product").value="";
+  setCampaignFilter();
   $("campaign").value="";
   $("search").value="";
   $("review-filter").value="open";
@@ -675,14 +928,15 @@ async function refreshFromButton() {
   try {
     await loadServerState();
   } catch (error) {
-    $("notices").prepend(element("p",error.message,"notice error"));
+    setConnectionMessage(error.message);
   }
 }
 
 for (const control of document.querySelectorAll("[data-help]")) {
   control.addEventListener("click",()=>openHelp(control.dataset.help));
 }
-for (const id of ["product","campaign","review-filter"]) $(id).addEventListener("change",resetPages);
+$("product").addEventListener("change",()=>{setCampaignFilter();resetPages();});
+for (const id of ["campaign","review-filter"]) $(id).addEventListener("change",resetPages);
 $("search").addEventListener("input",resetPages);
 $("filters").addEventListener("submit",event=>event.preventDefault());
 $("filters").addEventListener("reset",resetFilters);
@@ -691,7 +945,15 @@ $("refresh").addEventListener("click",refreshFromButton);
 $("csv").addEventListener("click",exportClassifications);
 $("review-export").addEventListener("click",exportReviewEvents);
 $("campaign-csv").addEventListener("click",exportCampaignMetrics);
+$("preflight-run").addEventListener("click",requestPreflight);
 dialog.addEventListener("keydown",handleDialogKey);
+document.addEventListener("click",navigate);
+window.addEventListener("hashchange",()=>showScreen(location.hash.slice(1),true));
+window.addEventListener("popstate",()=>showScreen(location.hash.slice(1) || "overview",true));
 $("refresh").hidden = !embedded.interactive;
 refreshView();
-if (embedded.interactive) refreshFromButton();
+showScreen(location.hash.slice(1) || "overview");
+if (embedded.interactive) {
+  refreshFromButton();
+  window.setInterval(pollProgress,6000);
+}

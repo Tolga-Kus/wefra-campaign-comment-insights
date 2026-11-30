@@ -87,9 +87,11 @@ Jetzt kommen zwei neue Kommentare dazu. c001 wurde bearbeitet. Außerdem wird ei
 
 Eine ehrliche Antwort auf eine unbekannte Detailfrage lautet beispielsweise: „Die Stelle würde ich mir im Code kurz ansehen und mit einem kleinen Test prüfen.“ Das ist besser als eine erfundene Erklärung.
 
-## Version 2 direkt ausprobieren
+## Die Oberfläche ausprobieren
 
-Öffne die mitgelieferte HTML-Datei. In der Übersicht haben die Kennzahlen und Hauptbereiche eine Fragezeichen-Schaltfläche. Dort steht der Zweck der Funktion. „Zugehörigen Code zeigen“ springt an die passende Stelle. In „Code verstehen“ kannst du nach Dateinamen und Funktionen suchen. Wähle eine Zeilennummer, um eine Erklärung zu sehen.
+Öffne `output/report.html` und klicke in der Übersicht auf „Prüfliste öffnen“. Unter „Lieferungen“ zeigt die Seite den Stand des Ordnerwächters und die Laufhistorie. Die Fragezeichen öffnen Erklärungen. „Zugehörigen Code zeigen“ springt an die passende Stelle. In „Code verstehen“ kannst du nach Dateinamen und Funktionen suchen. Wähle eine Zeilennummer, um eine Erklärung zu sehen.
+
+Mit `python3 start_demo.py` öffnest du die lokale Oberfläche mit aktivem Backend. Gehe auf „Lieferungen“ und klicke auf „Lieferungen vorprüfen“. Die Antwort kommt von demselben CSV-Import, den die automatischen Läufe verwenden. Unter „Modellvergleich“ erkennst du, zu welchem Lauf die ausgewertete Stichprobe gehört.
 
 | Aufgabe im Gespräch | Was du zeigen und erklären kannst |
 | --- | --- |

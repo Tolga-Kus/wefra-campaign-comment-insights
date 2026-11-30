@@ -12,17 +12,19 @@ Requires Python 3.11+ with SQLite 3.35+ for the local profile. Git is used for v
 python3 start_demo.py
 ```
 
-The command processes both synthetic deliveries with deterministic rules and opens http://127.0.0.1:8000. The workspace labels the demo mode and data origin. Stop with Ctrl+C.
+The command starts the folder watcher and opens http://127.0.0.1:8000. The watcher processes the two synthetic deliveries with deterministic rules and compares the results with the included synthetic labels. The dashboard updates when the run finishes. Stop with Ctrl+C.
 
-Equivalent commands:
+Manual import and server, for inspecting individual steps:
 
 ```bash
 python3 main.py examples/delivery_1 --provider demo --fda offline --output output/demo
 python3 main.py examples/delivery_2 --provider demo --fda offline --output output/demo
-python3 app.py --output output/demo
+python3 app.py --output output/demo --inbox examples
 ```
 
 The packaged HTML also opens as a standalone file. It embeds the data and source reference. Review decisions in this preview are stored in the browser and can be downloaded as a CSV. The local server stores them in the database.
+
+The workspace opens on an overview with links to the review queue, all comments, deliveries, and the reference comparison. Searches and product filters carry over between the overview and comment views. The local server connects CSV preflight to the configured inbox and serves the current CSV exports. The dashboard uses a lightweight status request and reloads the full results when a run, review or evaluation changes.
 
 ## Real LLM + openFDA
 
@@ -157,9 +159,11 @@ Under the chosen output folder:
 - insights.sqlite: entities, classifications, openFDA cache and audit runs.
 - classified_comments.csv with exactly five columns: comment_id, topic, sentiment, side_effect_flag, reason. Booleans are lower-case true/false. Incomplete/error cases remain conservatively flagged and are identified by their reason; the run status must be checked before calling this a completed analysis.
 - report.html: a self-contained, responsive report with campaign sentiment, per-product safety flags/openFDA counts, human-review list, all comments, filters/search, pagination and data-quality notes.
-- campaign_metrics.csv: aggregate sentiment and review counts by campaign and product for a BI tool.
+- campaign_metrics.csv: aggregate sentiment and review counts by campaign and product. `flagged` counts marked results from successful analyses. `awaiting_analysis` counts pending or failed analyses separately.
 - review_events.csv: the version, decision, reviewer, reason and time of each human review.
 - run_summary.json: ingestion, model, cache and failure counts and provenance.
+- automation.json: watcher heartbeat, the recent inbox status and the latest label check.
+- evaluation.auto.json: the label comparison for the most recent comparable run processed by the watcher.
 
 The CSV covers all currently stored comments across deliveries. The review list also includes unresolved data-quality cases, even when no adverse-effect language is present.
 
@@ -183,13 +187,17 @@ python3 evaluate.py data/labelled_sample.csv --db output/original/insights.sqlit
 
 The sample needs comment_id (or id), topic, sentiment and side_effect_flag. A text column, if present, detects labels invalidated by a later edit. The report includes coverage, exact agreement, recall, precision, false alarms, missed safety cases and skipped labels. Passing --compare-db BASELINE.sqlite compares the same inputs and labels across models. The included sample consists of synthetic development labels.
 
+The watcher looks for `labelled_sample.csv` beside the delivery folders. It updates the comparison when the input file or the completed analysis changes. A retained comparison from an earlier run is marked as a saved result. Absent or malformed labels are visible in the dashboard and the input check.
+
 ### B: automatic new deliveries
 
 ```bash
-python3 watch.py data/incoming --output output/original --provider ollama --model qwen2.5:3b
+python3 watch.py data --output output/original --provider ollama --model qwen2.5:3b
+# In another terminal:
+python3 app.py --output output/original --inbox data
 ```
 
-The watcher waits for two matching snapshots of each complete folder. It processes a private copy of the four files and stores a receipt in the active database after success. Failed runs retry with backoff. Use --once for a controlled scan. For a folder being exported by another program, write it outside the inbox and move the complete folder in.
+The watcher waits for two matching snapshots of a complete folder. A later numbered delivery waits when an earlier numbered folder is present with missing or unusable input files. It processes a private copy and stores a receipt in the active database after success. Only one watcher owns that database at a time. Failed runs retry with backoff. Use `--once` for a controlled scan. When another program exports into the inbox, prepare the folder outside it and move the complete folder in.
 
 ### C: Docker Compose and PostgreSQL
 
@@ -199,7 +207,7 @@ From the project root with Docker Compose v2:
 docker compose up --build
 ```
 
-Open http://127.0.0.1:8000. PostgreSQL starts first. The watcher then processes both synthetic deliveries and the web service reads the same database. Refresh the view when the first import finishes. The default package runs offline with explicit demo rules. Plain Python remains available for SQLite.
+Open http://127.0.0.1:8000. PostgreSQL starts first. The watcher then processes both synthetic deliveries and the web service reads the same database. The overview updates after imports and shows PostgreSQL as the active database. The default package runs offline with explicit demo rules. Plain Python remains available for SQLite.
 
 To use a real model against originals, create a separate Compose project with a fresh database. Supply the original delivery folders under data/. You can run local Ollama in the model profile:
 

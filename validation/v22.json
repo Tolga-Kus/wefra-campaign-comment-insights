@@ -1,0 +1,27 @@
+{
+  "source": "synthetic development fixtures",
+  "python_tests_passed": 50,
+  "scale": {"comments": 3100, "repeat_new_classifications": 0, "repeat_reused": 3100},
+  "compose": {
+    "postgresql": "16.16",
+    "model_mode": "offline demo rules",
+    "comments": 22,
+    "second_delivery_new_classifications": 4,
+    "second_delivery_reused": 18,
+    "receipts_before_restart": 2,
+    "receipts_after_restart": 2,
+    "imports_before_restart": 2,
+    "imports_after_restart": 2,
+    "automatic_labels_scored": 19,
+    "labels_supplied": 20,
+    "review_saved": true,
+    "csv_columns": 5
+  },
+  "browser": {
+    "live_compose_viewports_px": [320, 390, 1440],
+    "mobile_saved_review_and_downloads": true,
+    "page_errors": 0,
+    "sqlite_new_arrival_auto_refresh": true
+  },
+  "employer_data_validation": "pending source CSVs and reference labels"
+}

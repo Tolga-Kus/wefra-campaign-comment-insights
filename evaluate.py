@@ -5,8 +5,10 @@ from contextlib import closing
 import json
 import os
 from pathlib import Path
+import sqlite3
 
 from campaign_insights.db import connect, is_postgres
+from campaign_insights.fda import now
 from campaign_insights.ingest import clean, read_csv
 from campaign_insights.llm import SENTIMENTS, TOPICS
 from campaign_insights.report import atomic_text
@@ -41,13 +43,16 @@ def evaluate(db_path, sample_path):
     """Score only comparable predictions and account for each skipped reference row."""
     if not is_postgres(db_path) and not Path(db_path).is_file():
         raise ValueError("The analysis database does not exist. Run a delivery first.")
-    with closing(connect(db_path)) as conn:
+    with closing(connect(db_path)) as conn, conn:
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY" if is_postgres(db_path) else "BEGIN")
+        run = conn.execute("SELECT id, status FROM runs ORDER BY id DESC LIMIT 1").fetchone()
+        origin = conn.execute("SELECT value FROM settings WHERE key='dataset_kind'").fetchone()
         predicted = {r["comment_id"]:dict(r) for r in conn.execute("""
           SELECT a.*,c.text FROM classifications a JOIN comments c ON c.id=a.comment_id
         """)}
     sample = Path(sample_path)
-    sample_kind = "synthetic" if sample.resolve().is_relative_to(
-        Path(__file__).resolve().parent / "examples") else "supplied"
+    sample_in_examples = sample.resolve().is_relative_to(Path(__file__).resolve().parent / "examples")
+    sample_kind = "synthetic" if sample_in_examples or (origin and origin[0] == "synthetic") else "supplied"
     disagreements, skipped, cases = [], [], {}
     label_totals = {}
     tp = fp = fn = tn = 0
@@ -80,6 +85,8 @@ def evaluate(db_path, sample_path):
     disagreements.sort(key=lambda x:(not (x["expected"]["side_effect_flag"] and not x["predicted"]["side_effect_flag"]),x["comment_id"]))
     return {
         "sample_kind":sample_kind,"sample_name":sample.name,"labelled":len(labels),
+        "evaluated_run_id":run["id"] if run else None,"evaluated_run_status":run["status"] if run else None,
+        "evaluated_at":now(),
         "coverage":scored/len(labels) if labels else None,"scored":scored,
         "exact_match":matched,"exact_agreement":matched/scored if scored else None,
         "safety_true_positives":tp,"safety_false_negatives":fn,"safety_false_positives":fp,
@@ -120,7 +127,7 @@ def main(argv=None):
         result=evaluate(args.database_url or args.db,args.labelled_sample)
         if args.compare_db:
             result["comparison"]=compare(result,evaluate(args.compare_db,args.labelled_sample))
-    except (OSError,ValueError) as exc:
+    except (OSError,ValueError,sqlite3.DatabaseError) as exc:
         parser.error(str(exc))
     result.pop("cases")
     output=json.dumps(result,ensure_ascii=False,indent=2)+"\n"

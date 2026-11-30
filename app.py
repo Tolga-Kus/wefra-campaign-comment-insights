@@ -14,8 +14,10 @@ from urllib.parse import urlsplit
 from campaign_insights import __version__
 from campaign_insights.db import connect, is_postgres
 from campaign_insights.locks import BusyPipelineError, pipeline_lock
-from campaign_insights.report import csv_classifications, csv_reviews, csv_campaign_metrics, page_html, report_data
+from campaign_insights.report import (active_evaluation, csv_classifications, csv_reviews, csv_campaign_metrics,
+                                      page_html, read_json_object, report_data, report_revision)
 from campaign_insights.reviews import ReviewConflict, record_review
+from check_deliveries import check_deliveries
 from main import load_env
 
 MAX_REVIEW_BYTES = 16_384
@@ -24,9 +26,10 @@ class ReviewServer(ThreadingHTTPServer):
     """Hold local service configuration and a per-process review token."""
     daemon_threads = True
 
-    def __init__(self, address, database, output, port=None):
+    def __init__(self, address, database, output, port=None, *, inbox=None):
         self.database = database
         self.output = Path(output)
+        self.inbox = Path(inbox) if inbox is not None else None
         self.review_token = secrets.token_urlsafe(32)
         browser_port = port or address[1]
         self.allowed_hosts = set((
@@ -47,12 +50,17 @@ class ReviewServer(ThreadingHTTPServer):
                 else:
                     conn.execute("BEGIN")
                 data = report_data(conn)
-        evaluation_path = self.output / "evaluation.json"
-        try:
-            evaluation = json.loads(evaluation_path.read_text(encoding="utf-8"))
-        except (FileNotFoundError, ValueError):
-            evaluation = None
+                data["revision"] = report_revision(conn)
+        data.update(self.workflow())
+        revision = data["revision"]
+        evaluation = active_evaluation(self.output, revision["run_id"], revision["status"])
         return data, evaluation
+
+    def workflow(self):
+        """Expose the configured connection and watcher state without sharing secrets or paths."""
+        return {"automation": read_json_object(self.output / "automation.json"),
+                "preflight_available": self.inbox is not None,
+                "database": "PostgreSQL" if is_postgres(self.database) else "SQLite"}
 
 class Handler(BaseHTTPRequestHandler):
     """Serve only the report, health check and narrowly scoped review endpoints."""
@@ -97,11 +105,16 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self.respond({"status":"ok"})
             return
-        if path not in ("/", "/report.html", "/api/state", "/classified_comments.csv",
+        if path not in ("/", "/report.html", "/api/state", "/api/progress", "/classified_comments.csv",
                         "/review_events.csv", "/campaign_metrics.csv"):
             self.respond({"error":"Unbekannte Ressource."},404)
             return
         try:
+            if path == "/api/progress":
+                with closing(connect(self.server.database)) as conn:
+                    revision = report_revision(conn)
+                self.respond({"revision":revision, **self.server.workflow()})
+                return
             data, evaluation = self.server.snapshot()
             if path == "/api/state":
                 self.respond({"data":data,"evaluation":evaluation,"review_token":self.server.review_token})
@@ -123,7 +136,8 @@ class Handler(BaseHTTPRequestHandler):
             self.respond({"error":"Der Datenbankstand ist vorübergehend nicht verfügbar."},503)
 
     def do_POST(self):
-        if urlsplit(self.path).path != "/api/review":
+        path = urlsplit(self.path).path
+        if path not in ("/api/review", "/api/preflight"):
             self.respond({"error":"Unbekannte Aktion."},404)
             return
         origin = self.headers.get("Origin","")
@@ -137,6 +151,14 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < count <= MAX_REVIEW_BYTES or self.headers.get_content_type() != "application/json":
                 raise ValueError("Die Bewertung muss als gültiges JSON übermittelt werden.")
             data = json.loads(self.rfile.read(count))
+            if path == "/api/preflight":
+                if data != {}:
+                    raise ValueError("Die Vorprüfung verwendet den eingerichteten Lieferordner.")
+                if self.server.inbox is None:
+                    self.respond({"error":"Für diesen Start ist kein Lieferordner eingerichtet."}, 409)
+                else:
+                    self.respond(check_deliveries(self.server.inbox))
+                return
             required = {"comment_id","version_id","decision","reviewer","note"}
             if not isinstance(data,dict) or set(data) != required:
                 raise ValueError("Bei der Bewertung fehlen Angaben.")
@@ -160,6 +182,7 @@ def main(argv=None):
     parser.add_argument("--database-url",default=os.getenv("DATABASE_URL"))
     parser.add_argument("--port",type=int,default=8000)
     parser.add_argument("--browser-port",type=int,help="Host port when running inside Compose")
+    parser.add_argument("--inbox",type=Path,help="Local delivery directory for the read-only input check")
     parser.add_argument("--host",default="127.0.0.1",choices=("127.0.0.1","0.0.0.0"))
     parser.add_argument("--open-browser",action="store_true")
     args = parser.parse_args(argv)
@@ -167,7 +190,7 @@ def main(argv=None):
     try:
         with closing(connect(target)):
             pass
-        server = ReviewServer((args.host,args.port),target,args.output,args.browser_port)
+        server = ReviewServer((args.host,args.port),target,args.output,args.browser_port,inbox=args.inbox)
     except (OSError,sqlite3.DatabaseError) as exc:
         parser.error(str(exc))
     url = f"http://127.0.0.1:{args.browser_port or server.server_address[1]}"
