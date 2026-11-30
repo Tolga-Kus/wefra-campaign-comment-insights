@@ -4,14 +4,15 @@
   "original_data_validation": "pending",
   "github_repository": "not_published",
   "email_submission": "not_sent",
-  "unit_tests": 44,
+  "unit_tests": 46,
   "synthetic_scale_comments": 3100,
   "live_model": "qwen2.5:1.5b",
   "live_openfda": true,
-  "version": "2.1.0",
+  "version": "2.1.1",
   "input_check": "verified_with_synthetic_valid_missing_malformed_and_optional_label_cases",
   "bonus_a": "implemented_and_evaluated_with_synthetic_labels",
   "bonus_b": "continuous_watcher_and_restart_test_passed",
   "bonus_c": "docker_compose_postgresql_16_verified",
-  "browser_checks": "passed_on_320_390_1440"
+  "browser_checks_v2": "passed_on_320_390_1440",
+  "preflight_help": "event_to_code_link_verified_in_javascript_test_dom"
 }

@@ -1,5 +1,9 @@
 # Verification record
 
+## V2.1.1 | Final synthetic-data check
+
+All 46 Python tests passed. The two added regressions cover semicolon and tab files with missing trailing cells and a quoted multiline comment longer than the dialect sample. The input check uses the same parser. The help action, code jump, line explanation and Escape handler were exercised with a JavaScript test DOM. A visual browser run of the added dialog remains unverified.
+
 ## V2.1 | 30 November 2026
 
 The 44-test regression suite passed. The input check successfully imported both synthetic deliveries in memory and validated 20 sample labels. It reported one unresolved comment after the first delivery and zero after the second. The tests also exercised missing files, a malformed CSV header and an invalid optional sample. Pointed at the current `data/` directory, the input check named all eight missing CSVs and reported the optional reference sample as missing.

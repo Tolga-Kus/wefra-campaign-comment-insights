@@ -2,6 +2,7 @@
 from __future__ import annotations
 import csv
 import hashlib
+import io
 import json
 import unicodedata
 from datetime import datetime, timezone
@@ -56,12 +57,21 @@ def read_csv(path: Path, return_headers=False):
             text = content.decode("cp1252")
         except UnicodeDecodeError as exc:
             raise DataError(f"Unsupported text encoding in {path.name}; use UTF-8.") from exc
-    import io
+    stream = io.StringIO(text, newline="")
+    sniffer = csv.Sniffer()
+    header = stream.readline()
+    stream.seek(0)
     try:
-        dialect = csv.Sniffer().sniff(text[:10000], delimiters=",;\t")
+        # A short row or a quoted comment cut at the sample limit can confuse the body scan.
+        delimiter = sniffer.sniff(header, delimiters=",;\t").delimiter
+    except csv.Error:
+        delimiter = None
+    try:
+        dialect = sniffer.sniff(text[:10000], delimiters=delimiter or ",;\t")
     except csv.Error:
         dialect = csv.excel
-    reader = csv.DictReader(io.StringIO(text, newline=""), dialect=dialect, strict=True)
+    reader = csv.DictReader(stream, dialect=dialect, delimiter=delimiter or dialect.delimiter,
+                            doublequote=True, strict=True)
     result = []
     try:
         if not reader.fieldnames:

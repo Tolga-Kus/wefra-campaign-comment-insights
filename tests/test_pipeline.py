@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from campaign_insights.db import connect,comment_rows
-from campaign_insights.ingest import ingest,DataError
+from campaign_insights.ingest import read_csv,ingest,DataError
 from campaign_insights.pipeline import run,classify_comments,PipelineError
 from campaign_insights.llm import Classifier,ModelError,validate_result,safety_backstop
 from campaign_insights.report import export_results,render_report,report_data
@@ -81,6 +81,35 @@ class PipelineTests(unittest.TestCase):
     def test_bad_headers_are_rejected_even_when_file_has_no_data(self):
         self.write_rows("comments.csv",[["wrong_column","wrong_relation"]])
         with self.assertRaises(DataError):self.process()
+    def test_header_delimiters_survive_missing_trailing_cells(self):
+        path = self.folder / "comments.csv"
+        for delimiter in (";", "\t"):
+            with self.subTest(delimiter=delimiter):
+                with path.open("w", encoding="utf-8", newline="") as file:
+                    csv.writer(file, delimiter=delimiter).writerows([
+                        ("comment_id", "post_id", "text"),
+                        ("c1", "post01", "Erster Kommentar"),
+                        ("c2", "post01"),
+                        ("c3", "post01", "Letzter Kommentar"),
+                    ])
+                headers, rows = read_csv(path, return_headers=True)
+                self.assertEqual(headers, ["comment_id", "post_id", "text"])
+                self.assertEqual([row["comment_id"] for _, row in rows], ["c1", "c2", "c3"])
+                self.assertIsNone(rows[1][1]["text"])
+
+    def test_multiline_semicolon_comment_extending_past_sniffer_sample(self):
+        path = self.folder / "comments.csv"
+        long_text = "Zeile mit Umlaut ä\n" * 800 + 'Das gilt auch für "Anführungszeichen".'
+        with path.open("w", encoding="utf-8-sig", newline="") as file:
+            csv.writer(file, delimiter=";").writerows([
+                ("comment_id", "post_id", "text"),
+                ("c1", "post01", long_text),
+                ("c2", "post01", "Ende"),
+            ])
+        rows = [row for _, row in read_csv(path)]
+        self.assertEqual(rows[0]["text"], long_text)
+        self.assertEqual(rows[1]["text"], "Ende")
+
     def test_missing_comment_id_stays_in_analysis_and_review(self):
         self.write_rows("comments.csv",[["comment_id","post_id","text"],["","post01","I developed a rash after taking it"]])
         self.process();conn=self.read();rows=report_data(conn)["rows"]

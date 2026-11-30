@@ -57,3 +57,7 @@ AI assistance was used again for the source review, market research, code, walkt
 - Material issue: a failed openFDA refresh replaced the last good result with an empty response. The new test forces a failure after a prior successful answer. The report preserves the fetched values and shows the error and their original date.
 - Documentation error: prior wording called the required export a six-column CSV. The brief names five columns and the original test asserted five. V2 fixes the wording and uses dedicated files for human decisions and campaign aggregates.
 - Operational issue: a rotating watcher state file could be disconnected from the active database. Receipts now persist with the database and include the delivered content and model configuration. A restart test verifies that the same two imports are not processed again.
+
+## CSV reliability in V2.1.1
+
+The original dialect detector inferred the separator from a prefix of the entire file. A missing trailing cell could cause it to read semicolon or tab headers as one field. A long quoted comment could also extend beyond the prefix and cause a valid export to be rejected. Reproducing both cases with generated CSVs revealed the bug. The header now supplies the separator whenever one can be detected, and the regression tests preserve the long comment and its escaped quotes in full.
