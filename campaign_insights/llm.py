@@ -1,11 +1,10 @@
 """Validated LLM output plus a conservative, bilingual safety backstop."""
 from __future__ import annotations
-import hashlib
 import json
 import re
 import urllib.parse
 from pathlib import Path
-from .http import request_json, RequestError
+from .http import request_json
 from .ingest import digest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,6 +16,9 @@ SAFETY = re.compile(r"nebenwirk|side[ -]?effects?|adverse|ausschlag|rash|allerg|
 
 class ModelError(ValueError):
     pass
+
+class InputLimitError(ModelError):
+    """A single comment exceeds the supported input size."""
 
 def validate_base_url(value: str) -> str:
     parsed = urllib.parse.urlsplit(value)
@@ -72,6 +74,7 @@ class Classifier:
         return digest(self.input_data(row))
 
     def classify(self,row: dict) -> dict:
+        self.last_usage = None
         text = row["text"]
         if self.provider=="demo":
             # Explicit test/demo mode. This is NOT an LLM and never presented as one.
@@ -86,7 +89,7 @@ class Classifier:
                     "reason":"DEMO: deterministic test rule; not an LLM analysis."}
         user_json=json.dumps(self.input_data(row),ensure_ascii=False)
         if len(user_json.encode("utf-8"))>3000:
-            raise ModelError("Comment/context exceeds the supported input size; human review required. Input was not silently truncated.")
+            raise InputLimitError("Comment/context exceeds the supported input size; human review required. Input was not silently truncated.")
         messages = [{"role":"system","content":self.prompt},{"role":"user","content":user_json}]
         if self.provider=="ollama":
             body=request_json(self.base_url+"/api/chat",{"model":self.model,"messages":messages,"stream":False,
@@ -100,6 +103,17 @@ class Classifier:
                 raw=body["choices"][0]["message"]["content"]
             except (KeyError,IndexError,TypeError):
                 raw=None
+        if isinstance(body,dict):
+            usage=body.get("usage")
+            if self.provider=="ollama":
+                counts={"input_tokens":body.get("prompt_eval_count"),
+                        "output_tokens":body.get("eval_count")}
+            else:
+                usage=usage if isinstance(usage,dict) else {}
+                counts={"input_tokens":usage.get("prompt_tokens"),
+                        "output_tokens":usage.get("completion_tokens")}
+            self.last_usage={key:value for key,value in counts.items()
+                             if type(value) is int and value>=0} or None
         if not isinstance(raw,str):
             raise ModelError("Model response has no text content")
         try:

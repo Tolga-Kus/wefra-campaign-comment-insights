@@ -13,7 +13,7 @@ All data-driven results below use clearly marked, self-authored synthetic fixtur
 | Repeat second delivery | 0 attempted, 22 cache hits, 0 failures |
 | Live openFDA | Three successful ingredient-level aggregate queries; subsequent runs reused all three cached entries |
 | Browser view | 1440 px desktop, 390 px mobile and 320 px mobile; filtering/search/reset passed, no JavaScript page errors or horizontal page overflow |
-| Local HTTP server | HTML returned HTTP 200; CSV returned all 22 current comments with the required six columns |
+| Local HTTP server | HTML returned HTTP 200; CSV returned all 22 current comments with the required five columns |
 | Optional watcher | First scan processed two deliveries; repeat scan kept the total at two audit runs and 22 comments |
 | HTML safety | Injected script delimiter stayed as data; browser check did not execute the supplied script |
 

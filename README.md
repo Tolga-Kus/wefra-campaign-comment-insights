@@ -1,18 +1,18 @@
 # Campaign Comment Insights
 
-A small Python pipeline and self-contained web report for the WEFRA LIFE Junior Software Developer case study. It imports social-media CSV deliveries into SQLite, enriches ingredients with openFDA reaction counts, screens comments with an LLM, and preserves all potentially relevant comments for human review.
+A Python pipeline and review workspace for the WEFRA LIFE Junior Software Developer case study. It imports social-media CSV deliveries into SQLite, enriches ingredients with openFDA reaction counts, screens comments with an LLM, and preserves all potentially relevant comments for human review.
 
-**Current input limitation:** The email attachment contained the brief, but not the referenced employer CSV exports or labelled sample. The repository therefore includes clearly marked synthetic fixtures. No result on the original approximately 3,100 records is claimed. Original-data validation remains pending.
+**Current input limitation:** The email attachment contained the brief, but not the referenced employer CSV exports or labelled sample. The repository therefore includes clearly marked synthetic fixtures. Verification uses two clearly marked fictional deliveries, plus a 3,100-comment scale fixture. The original data is pending.
 
 ## Quick start: local demo (no API key or dependencies)
 
-Requires Python 3.11+ and Git. Run commands from this repository's root.
+Requires Python 3.11+ with SQLite 3.35+ for the local profile. Git is used for version history. Run commands from this repository's root.
 
 ```bash
 python3 start_demo.py
 ```
 
-This processes both synthetic deliveries with explicit deterministic demo rules, opens a browser and serves the report on http://127.0.0.1:8000. Stop with Ctrl+C. This mode does **not** call an LLM or openFDA and is labelled accordingly throughout the report.
+The command processes both synthetic deliveries with deterministic rules and opens http://127.0.0.1:8000. The workspace labels the demo mode and data origin. Stop with Ctrl+C.
 
 Equivalent commands:
 
@@ -22,7 +22,7 @@ python3 main.py examples/delivery_2 --provider demo --fda offline --output outpu
 python3 app.py --output output/demo
 ```
 
-The HTML report also opens directly as a local file. The data and charts are embedded; no CDN or JavaScript package install is needed.
+The packaged HTML also opens as a standalone file. It embeds the data and source reference. Review decisions in this preview are stored in the browser and can be downloaded as a CSV. The local server stores them in the database.
 
 ## Real LLM + openFDA
 
@@ -79,6 +79,9 @@ erDiagram
     POSTS ||--o{ COMMENTS : post_id
     COMMENTS ||--o| CLASSIFICATIONS : comment_id
     RUNS ||--o{ DATA_ISSUES : run_id
+    RUNS ||--o{ RUN_EVENTS : run_id
+    COMMENTS ||--o{ CLASSIFICATION_VERSIONS : comment_id
+    CLASSIFICATION_VERSIONS ||--o{ REVIEW_EVENTS : version_id
     PRODUCTS }o--o| FDA_CACHE : active_ingredient
 ```
 
@@ -122,7 +125,7 @@ If the model is unavailable or returns invalid output, the result is explicitly 
 - Unchanged input and configuration with a successful stored result: zero new LLM call.
 - New or changed comment/semantic context: classify again. Changes only to unrelated metadata do not spend a model call.
 - Changing the model or prompt deliberately invalidates previous classifications; this prevents mixed, unexplained results.
-- Each classification commits separately so an interrupted run can resume. CSV and HTML outputs are replaced atomically.
+- Each classification commits separately so an interrupted run can resume. An OS lock on SQLite or a session advisory lock on PostgreSQL prevents overlapping ingestion and analysis for the same database. CSV and HTML outputs are replaced atomically.
 - Deliveries are upserts, not full deletion snapshots: absent IDs do not delete historic comments.
 
 ## openFDA
@@ -135,7 +138,7 @@ count=patient.reaction.reactionmeddrapt.exact
 limit=10
 ```
 
-The query is escaped and URL-encoded. Ingredient results are stored in fda_cache and reused across products with the same ingredient for 24 hours. The page retains the source query and retrieval time. HTTP 404/no matches, a successful response and a network failure are distinct states. Errors never appear as invented zero counts.
+The query is escaped and URL-encoded. Ingredient results are stored in fda_cache and reused across products with the same ingredient for 24 hours. The page retains the source query and retrieval time. HTTP 404/no matches, a successful response and a network failure are distinct states. If a refresh fails after a successful response, the report shows the last available counts with an error and the original fetch date.
 
 --fda live fetches/reuses fresh data; --fda cached uses existing cached data and reports missing cache entries; --fda offline performs no API calls and visibly marks the limitation. The API is a spontaneous-report database: counts are not incidence rates, proof of causality or brand-specific counts for these fictional products. The report says this explicitly.
 
@@ -144,9 +147,11 @@ The query is escaped and URL-encoded. Ingredient results are stored in fda_cache
 Under the chosen output folder:
 
 - insights.sqlite: entities, classifications, openFDA cache and audit runs.
-- classified_comments.csv with **exactly** comment_id, topic, sentiment, side_effect_flag, reason. Booleans are lower-case true/false. Incomplete/error cases remain conservatively flagged and are identified by their reason; the run status must be checked before calling this a completed analysis.
+- classified_comments.csv with exactly five columns: comment_id, topic, sentiment, side_effect_flag, reason. Booleans are lower-case true/false. Incomplete/error cases remain conservatively flagged and are identified by their reason; the run status must be checked before calling this a completed analysis.
 - report.html: a self-contained, responsive report with campaign sentiment, per-product safety flags/openFDA counts, human-review list, all comments, filters/search, pagination and data-quality notes.
-- run_summary.json: ingestion/model/cache/error counts and provenance.
+- campaign_metrics.csv: aggregate sentiment and review counts by campaign and product for a BI tool.
+- review_events.csv: the version, decision, reviewer, reason and time of each human review.
+- run_summary.json: ingestion, model, cache and failure counts and provenance.
 
 The CSV covers all currently stored comments across deliveries. The review list also includes unresolved data-quality cases, even when no adverse-effect language is present.
 
@@ -158,7 +163,7 @@ Exit codes: 0 for a successfully processed run (including clearly identified dem
 python3 -m unittest discover -s tests -v
 ```
 
-The suite exercises real SQLite ingestion, repeated/out-of-order deliveries, new and edited comments, orphan repair, missing IDs, strict LLM validation, prompt injection as untrusted input, network failures, openFDA caching, exact CSV fields and HTML escaping. Network boundaries are mocked in deterministic tests; live connectivity evidence is recorded separately in VALIDATION.md.
+The suite exercises real SQLite ingestion, repeated/out-of-order deliveries, new and edited comments, orphan repair, missing IDs, strict LLM validation, prompt injection as untrusted input, network failures, openFDA caching, exact CSV fields and HTML escaping. Deterministic tests cover failure behaviour. VALIDATION.md records the separate live, browser and PostgreSQL checks.
 
 ## Optional bonuses
 
@@ -168,7 +173,7 @@ The suite exercises real SQLite ingestion, repeated/out-of-order deliveries, new
 python3 evaluate.py data/labelled_sample.csv --db output/original/insights.sqlite --output output/original/evaluation.json
 ```
 
-The sample must have comment_id (or id), topic, sentiment and side_effect_flag. An optional text column detects labels invalidated by a later edit. The output includes exact agreement, safety recall/precision, disagreements and skipped records. No missing predictions are silently counted as correct. examples/labelled_sample.csv is synthetic development material, not independent validation.
+The sample needs comment_id (or id), topic, sentiment and side_effect_flag. A text column, if present, detects labels invalidated by a later edit. The report includes coverage, exact agreement, recall, precision, false alarms, missed safety cases and skipped labels. Passing --compare-db BASELINE.sqlite compares the same inputs and labels across models. The included sample consists of synthetic development labels.
 
 ### B: automatic new deliveries
 
@@ -176,9 +181,42 @@ The sample must have comment_id (or id), topic, sentiment and side_effect_flag. 
 python3 watch.py data/incoming --output output/original --provider ollama --model qwen2.5:3b
 ```
 
-The watcher looks for folders with all four CSVs, waits for two identical content-hash scans, processes them sequentially and persists completed hashes in watch-state.json. Changed folders rerun; the classification cache still skips unchanged comments. Failures are not marked complete. Use --once for a single controlled scan. Deliver complete folders atomically where possible.
+The watcher waits for two matching snapshots of each complete folder. It processes a private copy of the four files and stores a receipt in the active database after success. Failed runs retry with backoff. Use --once for a controlled scan. For a folder being exported by another program, write it outside the inbox and move the complete folder in.
 
-Bonus C (Docker/PostgreSQL) is intentionally omitted: SQLite and the standard library keep setup and explanation small. Docker is optional in the brief.
+### C: Docker Compose and PostgreSQL
+
+From the project root with Docker Compose v2:
+
+```bash
+docker compose up --build
+```
+
+Open http://127.0.0.1:8000. PostgreSQL starts first. The watcher then processes both synthetic deliveries and the web service reads the same database. Refresh the view when the first import finishes. The default package runs offline with explicit demo rules. Plain Python remains available for SQLite.
+
+To use a real model against originals, create a separate Compose project with a fresh database. Supply the original delivery folders under data/. You can run local Ollama in the model profile:
+
+```bash
+DELIVERY_DIR=/incoming LLM_PROVIDER=ollama LLM_MODEL=qwen2.5:1.5b FDA_MODE=live APP_PORT=8001 \
+  docker compose -p campaign-original --profile model up --build -d
+docker compose -p campaign-original --profile model exec ollama ollama pull qwen2.5:1.5b
+```
+
+The watcher retries when the model becomes ready. Set the model options in an env file for repeatable use. The sample DB credential is scoped to this local Compose stack. Only the local web port is mapped to the host. Use the case brief's agreed data and hosting arrangements before deploying a shared instance.
+
+```bash
+docker compose up --build -d --wait
+python3 scripts/compose_smoke.py
+```
+
+The smoke check waits for the watcher, verifies 22 comments and the change/cache counts, records a test review, and checks the required export. Compose can be stopped with docker compose down. The database volume persists by default.
+
+## Review and explain
+
+Open a case to see the source text, product and campaign, a rule match when one exists, the model's explanation and its version history. A human may escalate, dismiss, request information or reopen. Escalation records a decision for the local reviewer. It has no external notification or regulatory reporting side effect.
+
+Human decisions refer to one immutable model version. An edit or a new model result can reopen the review. The old text, model output and human decision remain available. A server rejects decisions made from a stale view. Only the local server accepts review writes. The code browser links sections to real Python functions and JavaScript declarations. It indexes their source lines and does not need another model call.
+
+The run log records import, classification, openFDA and export timings. It also shows reuse and deferred work. The option --max-new-comments caps new analysis attempts per invocation. A provider may retry HTTP requests, so this is a workload limit rather than a spending limit. Real-time multi-user access and governance require separate design.
 
 ## Git and handover
 
@@ -197,14 +235,14 @@ To publish in your own authenticated GitHub session, create a dedicated reposito
 gh repo create wefra-campaign-comment-insights --private --source . --remote origin --push
 ```
 
-No email submission or reviewer invitation is performed by this code. GitHub publication and original-data validation are still required for a complete employer hand-in.
+GitHub publication, reviewer access and original-data validation remain hand-in steps.
 
 ## What I would do next with more time
 
 1. Inspect and validate the actual employer exports and labelled sample; update the supported schema only from evidence.
 2. Measure safety recall on independent data, inspect every false negative with a qualified reviewer, improve multilingual coverage, and compare models.
 3. Introduce bounded batched inference, explicit throughput/cost budgets and structured-output schema support for providers that offer it.
-4. Track review decisions, preserve prior classification versions and add multi-user authentication before any shared deployment.
+4. Validate data governance with the reviewer, add multi-user authentication and test backup recovery for a shared deployment.
 5. Add deployment/ingestion observability, backups and migration tooling if this grows beyond a small assessment.
 
 ## Primary references

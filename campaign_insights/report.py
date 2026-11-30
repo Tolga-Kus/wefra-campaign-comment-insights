@@ -1,15 +1,23 @@
-"""Self-contained report and exact six-column export; all input is rendered as text."""
+"""Self-contained report and exact five-column export. All input is rendered as text."""
 from __future__ import annotations
 import csv
 import io
 import json
 import os
 import tempfile
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from .db import comment_rows
 from .fda import ingredient_key,now
+from .llm import SAFETY
+from .reviews import review_state, version_history
+
+ROOT = Path(__file__).resolve().parents[1]
 
 COLUMNS=("comment_id","topic","sentiment","side_effect_flag","reason")
+REVIEW_COLUMNS=("event_id","comment_id","version_id","decision","note","reviewer","created_at")
+CAMPAIGN_COLUMNS=("campaign_id","campaign_name","product_id","product_name","comments",
+                  "positive","neutral","negative","awaiting_analysis","flagged","open_reviews","data_origin")
 
 def atomic_text(path: Path,text: str):
     path.parent.mkdir(parents=True,exist_ok=True)
@@ -23,7 +31,15 @@ def atomic_text(path: Path,text: str):
             os.unlink(name)
 
 def report_data(conn,summary=None):
+    """Collect the current predictions, immutable histories and run measurements."""
     classifications={r["comment_id"]:dict(r) for r in conn.execute("SELECT * FROM classifications")}
+    versions, states = review_state(conn)
+    histories, review_events = {}, {}
+    for item in version_history(conn):
+        item["meta"] = json.loads(item.pop("meta_json"))
+        histories.setdefault(item["comment_id"], []).append(item)
+    for row in conn.execute("SELECT * FROM review_events ORDER BY id"):
+        review_events.setdefault(row["comment_id"], []).append(dict(row))
     rows=[]
     missing_ids={r[0] for r in conn.execute("SELECT DISTINCT record_id FROM data_issues WHERE issue=\'generated_missing_id\' AND entity=\'comments\'")}
     for row in comment_rows(conn):
@@ -39,28 +55,112 @@ def report_data(conn,summary=None):
         row["unresolved"]=unresolved
         row["source_id_missing"]=row["id"] in missing_ids
         row["needs_review"]=bool(row["side_effect_flag"] or unresolved or row["source_id_missing"] or row["status"] in ("pending","error"))
+        row["version_id"]=versions.get(row["id"],{}).get("id")
+        row["review"]=states.get(row["id"],{"state":"unreviewed","event":None,"closed":False})
+        row["needs_review"] |= row["review"]["state"] in ("needs_info","stale","reopen")
+        row["review_open"]=row["needs_review"] and not row["review"]["closed"]
+        row["history"]=histories.get(row["id"],[])
+        row["review_events"]=review_events.get(row["id"],[])
+        row["classified_at"]=classification.get("classified_at")
+        row["meta"]=json.loads(classification.get("meta_json","{}"))
+        match = SAFETY.search(row["text"])
+        row["evidence"] = match.group() if match else None
         rows.append(row)
-    fda={r["ingredient"]:{**dict(r),"reactions":json.loads(r["reactions_json"])} for r in conn.execute("SELECT * FROM fda_cache")}
+    fda={}
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
+    for source in conn.execute("SELECT * FROM fda_cache"):
+        row = dict(source)
+        row["reactions"] = json.loads(row.pop("reactions_json"))
+        try:
+            row["stale"] = datetime.fromisoformat(row["fetched_at"]) < cutoff
+        except (ValueError,TypeError):
+            row["stale"] = True
+        fda[row["ingredient"]] = row
     products=[]
     for p in conn.execute("SELECT id,name,active_ingredient FROM products ORDER BY name"):
         products.append({**dict(p),"fda":fda.get(ingredient_key(p["active_ingredient"]))})
-    last=conn.execute("SELECT * FROM runs ORDER BY id DESC LIMIT 1").fetchone()
+    runs=[]
+    trace={}
+    for item in conn.execute("""SELECT * FROM run_events WHERE run_id IN
+        (SELECT id FROM runs ORDER BY id DESC LIMIT 40) ORDER BY id"""):
+        step=dict(item)
+        step["details"]=json.loads(step.pop("detail_json"))
+        trace.setdefault(step["run_id"],[]).append(step)
+    for item in conn.execute("SELECT * FROM runs ORDER BY id DESC LIMIT 40"):
+        run=dict(item)
+        run["delivery"]=Path(run["delivery"]).name
+        run["summary"]=json.loads(run.pop("summary_json"))
+        run["steps"]=trace.get(run["id"],[])
+        runs.append(run)
+    last=runs[0] if runs else None
     if summary is None:
-        summary=json.loads(last["summary_json"]) if last else {}
-    return {"generated_at":now(),"summary":summary,"rows":rows,"products":products,
+        kind=conn.execute("SELECT value FROM settings WHERE key='dataset_kind'").fetchone()
+        summary={**last["summary"],"status":last["status"],"run_id":last["id"]} if last else {}
+        if kind: summary.setdefault("dataset_kind",kind[0])
+    return {"generated_at":now(),"summary":summary,"rows":rows,"products":products,"runs":runs,
             "issues":[dict(r) for r in conn.execute("SELECT entity,row_number,record_id,issue,detail FROM data_issues WHERE run_id=? ORDER BY id",(last["id"] if last else -1,))]}
 
-def export_results(conn,output_dir):
+def _csv_text(columns, rows):
+    """Serialise rows with explicit UTF-8-safe CSV quoting and line endings."""
     stream=io.StringIO(newline="")
     writer=csv.writer(stream,lineterminator="\n")
-    writer.writerow(COLUMNS)
-    for row in report_data(conn)["rows"]:
-        writer.writerow((row["id"],row["topic"],row["sentiment"],str(row["side_effect_flag"]).lower(),row["reason"]))
-    atomic_text(Path(output_dir)/"classified_comments.csv",stream.getvalue())
+    writer.writerow(columns)
+    writer.writerows(rows)
+    return stream.getvalue()
+
+def csv_classifications(rows):
+    """Preserve the case brief's five fields and exact column names."""
+    return _csv_text(COLUMNS,(
+       (row["id"],row["topic"],row["sentiment"],str(row["side_effect_flag"]).lower(),row["reason"])
+       for row in rows))
+
+def csv_reviews(events):
+    """Export the version-bound human decisions as their own CSV."""
+    return _csv_text(REVIEW_COLUMNS,(
+        (row.get("id"),*(row.get(key) for key in REVIEW_COLUMNS[1:])) for row in events))
+
+def csv_campaign_metrics(rows, data_origin):
+    """Aggregate campaign KPIs for a BI tool without including comment text."""
+    groups={}
+    for row in rows:
+        identity = tuple(row.get(key) for key in CAMPAIGN_COLUMNS[:4])
+        counts = groups.setdefault(identity,dict.fromkeys(CAMPAIGN_COLUMNS[4:-1],0))
+        counts["comments"] += 1
+        sentiment = row["sentiment"] if row["status"] in ("ok","demo") else "awaiting_analysis"
+        counts[sentiment] += 1
+        counts["flagged"] += int(row["side_effect_flag"])
+        counts["open_reviews"] += int(row["review_open"])
+    return _csv_text(CAMPAIGN_COLUMNS,(
+        (*identity,*(counts[key] for key in CAMPAIGN_COLUMNS[4:-1]),data_origin)
+        for identity,counts in groups.items()))
+
+def export_results(conn,output_dir):
+    """Write model predictions separately from human decisions."""
+    data=report_data(conn)
+    atomic_text(Path(output_dir)/"classified_comments.csv",csv_classifications(data["rows"]))
+    events=[dict(row) for row in conn.execute("SELECT * FROM review_events ORDER BY id")]
+    atomic_text(Path(output_dir)/"review_events.csv",csv_reviews(events))
+    atomic_text(Path(output_dir)/"campaign_metrics.csv",
+                csv_campaign_metrics(data["rows"],data["summary"].get("dataset_kind","unknown")))
+
+def script_json(data):
+    """Escape JSON so embedded values cannot close their script element."""
+    return json.dumps(data,ensure_ascii=False,separators=(",",":")).replace("<","\\u003c").replace(">","\\u003e").replace("&","\\u0026").replace("\u2028","\\u2028").replace("\u2029","\\u2029")
+
+def page_html(data, *, interactive=False, evaluation=None):
+    """Inline the local frontend, real source catalog and declared data provenance."""
+    from .explain import code_catalog, HELP
+    view={"data":data,"interactive":interactive,"help":HELP,"code":code_catalog(),
+          "evaluation":evaluation}
+    template=(ROOT/"web/report.html").read_text(encoding="utf-8")
+    style=(ROOT/"web/style.css").read_text(encoding="utf-8")
+    script=(ROOT/"web/app.js").read_text(encoding="utf-8")
+    return (template.replace("__STYLE__",style).replace("__APP__",script)
+            .replace("__REPORT_DATA__",script_json(view)))
 
 def render_report(conn,output_dir,summary=None):
+    """Produce a portable HTML snapshot for review and presentation."""
     data=report_data(conn,summary)
-    # Prevent closing a script element, including hostile strings such as </script>.
-    payload=json.dumps(data,ensure_ascii=False).replace("<","\\u003c").replace(">","\\u003e").replace("&","\\u0026").replace("\u2028","\\u2028").replace("\u2029","\\u2029")
-    template=(Path(__file__).resolve().parents[1]/"web/report.html").read_text(encoding="utf-8")
-    atomic_text(Path(output_dir)/"report.html",template.replace("__REPORT_DATA__",payload))
+    evaluation_path=Path(output_dir)/"evaluation.json"
+    evaluation=json.loads(evaluation_path.read_text(encoding="utf-8")) if evaluation_path.is_file() else None
+    atomic_text(Path(output_dir)/"report.html",page_html(data,evaluation=evaluation))

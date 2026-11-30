@@ -1,0 +1,66 @@
+x-application: &application
+  build: .
+  depends_on:
+    db:
+      condition: service_healthy
+  volumes:
+    - state:/state
+  environment: &database
+    DATABASE_URL: 'postgresql://campaign:campaign-demo-local@db:5432/campaign'
+  init: true
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: campaign
+      POSTGRES_PASSWORD: campaign-demo-local
+      POSTGRES_DB: campaign
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "campaign", "-d", "campaign"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  web:
+    <<: *application
+    command: ["python", "app.py", "--output", "/state", "--host", "0.0.0.0", "--browser-port", "${APP_PORT:-8000}"]
+    ports:
+      - "127.0.0.1:${APP_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,urllib.request; r=urllib.request.Request('http://127.0.0.1:8000/health',headers={'Host':'127.0.0.1:'+os.environ['BROWSER_PORT']}); urllib.request.urlopen(r,timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 15
+    environment:
+      <<: *database
+      BROWSER_PORT: "${APP_PORT:-8000}"
+
+  watcher:
+    <<: *application
+    command: ["python", "watch.py", "${DELIVERY_DIR:-examples}", "--output", "/state", "--interval", "2", "--fda", "${FDA_MODE:-offline}"]
+    volumes:
+      - state:/state
+      - "${INCOMING_PATH:-./data}:/incoming:ro"
+    environment:
+      <<: *database
+      LLM_PROVIDER: "${LLM_PROVIDER:-demo}"
+      LLM_MODEL: "${LLM_MODEL:-}"
+      OLLAMA_URL: "${OLLAMA_URL:-http://127.0.0.1:11434}"
+      LLM_BASE_URL: "${LLM_BASE_URL:-}"
+      LLM_API_KEY: "${LLM_API_KEY:-}"
+    restart: unless-stopped
+
+  ollama:
+    profiles: ["model"]
+    image: ollama/ollama:0.40.19
+    network_mode: service:watcher
+    volumes:
+      - models:/root/.ollama
+
+volumes:
+  postgres:
+  state:
+  models:

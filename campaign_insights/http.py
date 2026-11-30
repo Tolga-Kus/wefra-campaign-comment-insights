@@ -10,6 +10,14 @@ class RequestError(RuntimeError):
         super().__init__(message)
         self.status = status
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Keep provider credentials and request data on the configured origin."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+OPENER = urllib.request.build_opener(NoRedirect())
+
 def request_json(url, payload=None, headers=None, timeout=30, attempts=3):
     request_headers = {"User-Agent":"CampaignCommentInsights/1.0 (fictional case study)", "Accept":"application/json"}
     request_headers.update(headers or {})
@@ -20,7 +28,7 @@ def request_json(url, payload=None, headers=None, timeout=30, attempts=3):
     for attempt in range(attempts):
         try:
             request = urllib.request.Request(url,data=data,headers=request_headers)
-            with urllib.request.urlopen(request,timeout=timeout) as response:
+            with OPENER.open(request,timeout=timeout) as response:
                 body = response.read(2_000_001)
             if len(body)>2_000_000:
                 raise RequestError("HTTP response exceeds the 2 MB safety limit")

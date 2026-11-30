@@ -1,52 +1,125 @@
 #!/usr/bin/env python3
-"""Optional bonus A: score classifications against supplied labels without hiding errors."""
+"""Bonus A: compare two sets of predictions on a shared labelled sample."""
 import argparse
-import csv
+from contextlib import closing
 import json
-import sqlite3
+import os
 from pathlib import Path
-from campaign_insights.ingest import read_csv,clean
 
-def evaluate(db_path,sample_path):
-    conn=sqlite3.connect(db_path);conn.row_factory=sqlite3.Row
-    predicted={r["comment_id"]:dict(r) for r in conn.execute("SELECT a.*,c.text FROM classifications a JOIN comments c ON c.id=a.comment_id")}
-    conn.close()
-    disagreements=[];scored=0;matched=0;tp=fp=fn=0;skipped=[];seen=set()
-    for number,row in read_csv(Path(sample_path)):
-        ident=clean(row.get("comment_id") or row.get("id"))
+from campaign_insights.db import connect, is_postgres
+from campaign_insights.ingest import clean, read_csv
+from campaign_insights.llm import SENTIMENTS, TOPICS
+from campaign_insights.report import atomic_text
+from main import load_env
+
+def expected_labels(row, number):
+    """Validate the reference label, including its actual safety flag."""
+    flag = clean(row.get("side_effect_flag")).lower()
+    if flag not in ("true","false","1","0"):
+        raise ValueError(f"Invalid gold boolean in row {number}.")
+    gold = {"topic":clean(row.get("topic")), "sentiment":clean(row.get("sentiment")),
+            "side_effect_flag":flag in ("true","1")}
+    if gold["topic"] not in TOPICS or gold["sentiment"] not in SENTIMENTS:
+        raise ValueError(f"Invalid gold label in row {number}.")
+    if gold["side_effect_flag"] != (gold["topic"] == "side_effect"):
+        raise ValueError(f"Inconsistent topic and safety flag in row {number}.")
+    return gold
+
+def evaluate(db_path, sample_path):
+    """Score only comparable predictions and account for each skipped reference row."""
+    if not is_postgres(db_path) and not Path(db_path).is_file():
+        raise ValueError("The analysis database does not exist. Run a delivery first.")
+    with closing(connect(db_path)) as conn:
+        predicted = {r["comment_id"]:dict(r) for r in conn.execute("""
+          SELECT a.*,c.text FROM classifications a JOIN comments c ON c.id=a.comment_id
+        """)}
+    sample = Path(sample_path)
+    sample_kind = "synthetic" if sample.resolve().is_relative_to(
+        Path(__file__).resolve().parent / "examples") else "supplied"
+    disagreements, skipped, cases = [], [], {}
+    label_totals = {}
+    tp = fp = fn = tn = 0
+    skipped_positive = 0
+    seen = set()
+    for number,row in read_csv(sample):
+        ident = clean(row.get("comment_id") or row.get("id"))
         if not ident or ident in seen:
-            raise ValueError(f"Missing/duplicate labelled ID in row {number}")
+            raise ValueError(f"Missing or duplicate labelled ID in row {number}.")
         seen.add(ident)
-        pred=predicted.get(ident)
+        gold = expected_labels(row, number)
+        pred = predicted.get(ident)
+        reason = None
         if not pred or pred["status"] not in ("ok","demo"):
-            skipped.append({"comment_id":ident,"reason":"No successful prediction"});continue
-        if "text" in row and clean(row["text"])!=pred["text"]:
-            skipped.append({"comment_id":ident,"reason":"Label text differs from current edited comment"});continue
-        flag=clean(row.get("side_effect_flag")).lower()
-        if flag not in ("true","false","1","0"):
-            raise ValueError(f"Invalid gold boolean in row {number}")
-        gold={"topic":clean(row.get("topic")),"sentiment":clean(row.get("sentiment")),"side_effect_flag":flag in ("true","1")}
-        from campaign_insights.llm import TOPICS,SENTIMENTS
-        if gold["topic"] not in TOPICS or gold["sentiment"] not in SENTIMENTS:
-            raise ValueError(f"Invalid gold label in row {number}")
-        got={k:(bool(pred[k]) if k=="side_effect_flag" else pred[k]) for k in gold}
-        scored+=1
-        if got==gold:matched+=1
-        else:disagreements.append({"comment_id":ident,"expected":gold,"predicted":got,"reason":pred["reason"]})
-        tp+=int(gold["side_effect_flag"] and got["side_effect_flag"])
-        fn+=int(gold["side_effect_flag"] and not got["side_effect_flag"])
-        fp+=int(not gold["side_effect_flag"] and got["side_effect_flag"])
-    return {"scored":scored,"exact_match":matched,"exact_agreement":matched/scored if scored else None,
-            "safety_true_positives":tp,"safety_false_negatives":fn,"safety_false_positives":fp,
-            "safety_recall":tp/(tp+fn) if tp+fn else None,"safety_precision":tp/(tp+fp) if tp+fp else None,
-            "skipped":skipped,"disagreements":disagreements,
-            "note":"Agreement is not proof of clinical safety. Synthetic labels are not an employer-data evaluation."}
+            reason = "No successful prediction"
+        elif "text" in row and clean(row["text"]) != pred["text"]:
+            reason = "Label text differs from the current edited comment"
+        if reason:
+            skipped.append({"comment_id":ident,"reason":reason,"reference_flag":gold["side_effect_flag"]})
+            skipped_positive += int(gold["side_effect_flag"])
+            continue
+        got = {"topic":pred["topic"],"sentiment":pred["sentiment"],"side_effect_flag":bool(pred["side_effect_flag"])}
+        cases[ident] = {"exact":got==gold,"expected":gold,"predicted":got,
+                        "input_hash":pred["input_hash"],"model":pred["model"],"provider":pred["provider"]}
+        if got != gold:
+            disagreements.append({"comment_id":ident,"expected":gold,"predicted":got,"reason":pred["reason"]})
+        tp += int(gold["side_effect_flag"] and got["side_effect_flag"])
+        fn += int(gold["side_effect_flag"] and not got["side_effect_flag"])
+        fp += int(not gold["side_effect_flag"] and got["side_effect_flag"])
+        tn += int(not gold["side_effect_flag"] and not got["side_effect_flag"])
+        label_totals.setdefault(gold["topic"],{"scored":0,"topic_correct":0})
+        label_totals[gold["topic"]]["scored"] += 1
+        label_totals[gold["topic"]]["topic_correct"] += int(got["topic"] == gold["topic"])
+    scored, matched = len(cases), sum(case["exact"] for case in cases.values())
+    disagreements.sort(key=lambda x:(not (x["expected"]["side_effect_flag"] and not x["predicted"]["side_effect_flag"]),x["comment_id"]))
+    return {
+        "sample_kind":sample_kind,"sample_name":sample.name,"labelled":len(seen),
+        "coverage":scored/len(seen) if seen else None,"scored":scored,
+        "exact_match":matched,"exact_agreement":matched/scored if scored else None,
+        "safety_true_positives":tp,"safety_false_negatives":fn,"safety_false_positives":fp,
+        "safety_true_negatives":tn,"unscored_positive_references":skipped_positive,
+        "safety_recall":tp/(tp+fn) if tp+fn else None,
+        "safety_precision":tp/(tp+fp) if tp+fp else None,
+        "topic_breakdown":label_totals,"skipped":skipped,"disagreements":disagreements,"cases":cases,
+        "note":"An evaluation depends on coverage and reference data. Synthetic development labels cannot establish clinical safety."
+    }
 
-def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument("labelled_sample",type=Path)
-    p.add_argument("--db",type=Path,default=Path("output/insights.sqlite"));p.add_argument("--output",type=Path)
-    args=p.parse_args();result=evaluate(args.db,args.labelled_sample);text=json.dumps(result,ensure_ascii=False,indent=2)
-    if args.output:args.output.parent.mkdir(parents=True,exist_ok=True);args.output.write_text(text,encoding="utf-8")
-    print(text)
+def compare(candidate, baseline):
+    """Compare on matched IDs, unchanged model input and identical references."""
+    def count_misses(cases):
+        return sum(case["expected"]["side_effect_flag"] and not case["predicted"]["side_effect_flag"]
+                   for case in cases)
+    current, old = candidate["cases"], baseline["cases"]
+    shared = sorted(ident for ident in current.keys() & old.keys() if
+        current[ident]["input_hash"] == old[ident]["input_hash"] and current[ident]["expected"] == old[ident]["expected"])
+    current_misses = count_misses(current[i] for i in shared)
+    baseline_misses = count_misses(old[i] for i in shared)
+    return {"shared":len(shared),"baseline_false_negatives":baseline_misses,
+            "candidate_false_negatives":current_misses,"false_negative_delta":current_misses-baseline_misses,
+            "baseline_exact":sum(old[i]["exact"] for i in shared),
+            "candidate_exact":sum(current[i]["exact"] for i in shared),
+            "regressions":[ident for ident in shared if old[ident]["exact"] and not current[ident]["exact"]]}
 
-if __name__=="__main__":main()
+def main(argv=None):
+    """Evaluate the active database and optionally compare a second database."""
+    load_env()
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("labelled_sample",type=Path)
+    parser.add_argument("--db",type=Path,default=Path("output/insights.sqlite"))
+    parser.add_argument("--database-url",default=os.getenv("DATABASE_URL"))
+    parser.add_argument("--compare-db",type=Path)
+    parser.add_argument("--output",type=Path)
+    args=parser.parse_args(argv)
+    try:
+        result=evaluate(args.database_url or args.db,args.labelled_sample)
+        if args.compare_db:
+            result["comparison"]=compare(result,evaluate(args.compare_db,args.labelled_sample))
+    except (OSError,ValueError) as exc:
+        parser.error(str(exc))
+    result.pop("cases")
+    output=json.dumps(result,ensure_ascii=False,indent=2)+"\n"
+    if args.output:
+        atomic_text(args.output, output)
+    print(output,end="")
+
+if __name__=="__main__":
+    main()

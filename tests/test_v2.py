@@ -1,0 +1,162 @@
+"""Behavioural regressions for review, audit and saved analyses."""
+import csv
+from contextlib import closing
+import json
+from pathlib import Path
+import shutil
+import sqlite3
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from campaign_insights.db import SCHEMA, SCHEMA_VERSION, connect
+from campaign_insights.explain import code_catalog
+from campaign_insights.fda import enrich, now
+from campaign_insights.http import RequestError
+from campaign_insights.llm import Classifier
+from campaign_insights.locks import pipeline_lock
+from campaign_insights.pipeline import PipelineError, run
+from campaign_insights.report import report_data
+from campaign_insights.reviews import ReviewConflict, record_review
+from evaluate import compare, evaluate
+from watch import main as watch_main
+
+ROOT = Path(__file__).resolve().parents[1]
+
+class ReviewAndAuditTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.output = Path(self.temp.name)
+        self.db = self.output / "data.sqlite"
+        self.classifier = Classifier("demo","rules-v1")
+
+    def process(self, number=1, max_new_comments=None):
+        return run(ROOT/"examples"/f"delivery_{number}",self.db,self.output,
+                   self.classifier,"offline",max_new_comments=max_new_comments)
+
+    def test_a_review_is_bound_to_the_version_and_reopened_after_edit(self):
+        self.process()
+        with closing(connect(self.db)) as conn:
+            initial=next(r for r in report_data(conn)["rows"] if r["id"]=="c001")
+            original_version=initial["version_id"]
+            event=record_review(conn,"c001",original_version,"dismiss","Checked original case.","TK")
+            self.assertEqual(event["version_id"],original_version)
+        self.process(2)
+        with closing(connect(self.db)) as conn:
+            edited=next(r for r in report_data(conn)["rows"] if r["id"]=="c001")
+            self.assertEqual(edited["review"]["state"],"stale")
+            self.assertTrue(edited["review_open"])
+            self.assertEqual(len(edited["history"]),2)
+            self.assertIn("Einschlafen",edited["history"][0]["text_snapshot"])
+            self.assertIn("Herzrasen",edited["history"][1]["text_snapshot"])
+            with self.assertRaises(ReviewConflict):
+                record_review(conn,"c001",original_version,"escalate","Viewed an obsolete version.","TK")
+
+    def test_repeat_does_not_add_prediction_versions_or_erase_decisions(self):
+        self.process()
+        with closing(connect(self.db)) as conn:
+            row=next(r for r in report_data(conn)["rows"] if r["id"]=="c002")
+            record_review(conn,row["id"],row["version_id"],"dismiss","Illustrative case checked.","TK")
+        repeat=self.process()
+        self.assertEqual(repeat["classification"]["attempted"],0)
+        with closing(connect(self.db)) as conn:
+            data=report_data(conn)
+            row=next(r for r in data["rows"] if r["id"]=="c002")
+            self.assertTrue(row["side_effect_flag"])
+            self.assertFalse(row["review_open"])
+            self.assertEqual(len(row["history"]),1)
+            self.assertEqual(len(row["review_events"]),1)
+            self.assertEqual([s["step"] for s in data["runs"][0]["steps"]],
+                             ["csv_import","classification","openfda","csv_export"])
+            self.assertTrue(all(s["elapsed_ms"]>=0 for s in data["runs"][0]["steps"]))
+
+    def test_budget_limit_keeps_unanalysed_cases_open_and_the_next_run_resumes(self):
+        limited=self.process(max_new_comments=2)
+        self.assertEqual(limited["status"],"incomplete")
+        self.assertEqual(limited["classification"]["attempted"],2)
+        self.assertEqual(limited["classification"]["deferred"],18)
+        with closing(connect(self.db)) as conn:
+            data=report_data(conn)
+            deferred=[r for r in data["rows"] if r["status"]=="pending"]
+            self.assertEqual(len(deferred),18)
+            self.assertTrue(all(r["review_open"] and r["meta"]["latency_ms"] is None for r in deferred))
+        resumed=self.process()
+        self.assertEqual(resumed["classification"]["attempted"],18)
+        self.assertEqual(resumed["classification"]["cache_hits"],2)
+
+    def test_pipeline_lock_blocks_another_writer(self):
+        with pipeline_lock(self.db):
+            with self.assertRaisesRegex(PipelineError,"Another pipeline"):
+                self.process()
+        self.assertEqual(self.process()["status"],"demo")
+
+    def test_abandoned_run_status_is_repaired(self):
+        with closing(connect(self.db)) as conn, conn:
+            conn.execute("""INSERT INTO runs(started_at,delivery,provider,model,status)
+              VALUES(?,?,?,?,?)""",(now(),"lost","demo","rules-v1","running"))
+        self.process()
+        with closing(connect(self.db)) as conn:
+            self.assertEqual(conn.execute("SELECT status FROM runs WHERE delivery='lost'").fetchone()[0],"interrupted")
+
+    def test_v1_migration_preserves_last_results_and_original_source_text(self):
+        with closing(sqlite3.connect(self.db)) as conn, conn:
+            conn.executescript(SCHEMA)
+            conn.execute("""INSERT INTO comments(id,text,language,source_post_id,record_hash,raw_json)
+              VALUES('legacy','Legacy text','en','missing','h','{}')""")
+            conn.execute("""INSERT INTO classifications(comment_id,input_hash,config_hash,topic,sentiment,
+              side_effect_flag,reason,status,provider,model,classified_at)
+              VALUES('legacy','input','config','effect','neutral',0,'reason','ok','ollama','example',?)""",(now(),))
+        with closing(connect(self.db)) as conn:
+            row=report_data(conn)["rows"][0]
+            self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0],SCHEMA_VERSION)
+            self.assertEqual(row["history"][0]["text_snapshot"],"Legacy text")
+            self.assertEqual(row["reason"],"reason")
+
+    def test_openfda_failed_refresh_retains_last_retrieved_counts(self):
+        self.process()
+        with closing(connect(self.db)) as conn:
+            with patch("campaign_insights.fda.request_json",return_value={"results":[{"term":"EXAMPLE","count":11}]}):
+                self.assertEqual(enrich(conn)["fetched"],3)
+            with conn:
+                conn.execute("UPDATE fda_cache SET fetched_at='2000-01-01T00:00:00+00:00'")
+            with patch("campaign_insights.fda.request_json",side_effect=RequestError("unavailable",503)):
+                result=enrich(conn)
+            self.assertEqual(result["stale_cache_hits"],3)
+            row=report_data(conn)["products"][0]["fda"]
+            self.assertEqual(row["reactions"][0]["count"],11)
+            self.assertTrue(row["stale"])
+            self.assertIsNotNone(row["error"])
+
+    def test_watcher_receipts_survive_a_restart(self):
+        args=[str(ROOT/"examples"),"--output",str(self.output),"--provider","demo","--fda","offline","--once"]
+        with patch("builtins.print"):
+            self.assertEqual(watch_main(args),0)
+            self.assertEqual(watch_main(args),0)
+        with closing(connect(self.output/"insights.sqlite")) as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0],2)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM delivery_receipts").fetchone()[0],2)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM comments").fetchone()[0],22)
+
+    def test_label_comparison_rejects_different_comment_versions(self):
+        self.process()
+        labels=ROOT/"examples/labelled_sample.csv"
+        before=evaluate(self.db,labels)
+        self.process(2)
+        after=evaluate(self.db,labels)
+        comparison=compare(after,before)
+        self.assertEqual(after["labelled"],20)
+        self.assertEqual(after["scored"],19)
+        self.assertEqual(after["skipped"][0]["comment_id"],"c001")
+        self.assertEqual(comparison["shared"],18)
+
+    def test_code_catalog_contains_original_source_and_line_anchors(self):
+        catalog=code_catalog()
+        entry=next(f for f in catalog["files"] if f["path"]=="campaign_insights/pipeline.py")
+        method=next(f for f in entry["functions"] if f["name"]=="run")
+        self.assertTrue(entry["source"].splitlines()[method["line"]-1].startswith("def run("))
+        self.assertEqual(entry["hints"][method["line"]][0],"function")
+        self.assertGreater(catalog["function_count"],50)
+
+if __name__=="__main__":
+    unittest.main()

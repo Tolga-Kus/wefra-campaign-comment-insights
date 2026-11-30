@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sqlite3
 import sys
 from pathlib import Path
 from campaign_insights.ingest import DataError
@@ -27,12 +28,14 @@ def parser():
     p.add_argument("delivery",type=Path,help="Folder containing the four CSV files")
     p.add_argument("--output",type=Path,default=Path("output"))
     p.add_argument("--db",type=Path,help="Default: OUTPUT/insights.sqlite")
+    p.add_argument("--database-url",default=os.getenv("DATABASE_URL"),help="Optional PostgreSQL database URI")
     p.add_argument("--provider",choices=("ollama","openai","demo"),default=os.getenv("LLM_PROVIDER","ollama"))
     p.add_argument("--model",default=os.getenv("LLM_MODEL"))
     p.add_argument("--base-url",default=None)
     p.add_argument("--fda",choices=("live","cached","offline"),default="live")
     p.add_argument("--timeout",type=float,default=90,help="Model request timeout in seconds")
     p.add_argument("--quiet",action="store_true")
+    p.add_argument("--max-new-comments",type=int,help="Limit newly analysed comments per run; not a monetary billing cap")
     return p
 
 def main(argv=None):
@@ -46,7 +49,8 @@ def main(argv=None):
         def progress(index,total,stats):
             if not args.quiet and (index%25==0 or index==total):
                 print(f"Comments {index}/{total}; attempted={stats['attempted']}; cached={stats['cache_hits']}; errors={stats['failures']}",file=sys.stderr)
-        summary=run(args.delivery,args.db or args.output/"insights.sqlite",args.output,classifier,args.fda,progress)
+        summary=run(args.delivery,args.database_url or args.db or args.output/"insights.sqlite",args.output,classifier,args.fda,progress,
+                    max_new_comments=args.max_new_comments)
         print(json.dumps(summary,indent=2))
         if not args.quiet:
             print(f"Report: {args.output/'report.html'}",file=sys.stderr)
@@ -55,7 +59,7 @@ def main(argv=None):
             if args.provider=="demo":
                 print("DEMO MODE: deterministic test rules, no real LLM was called.",file=sys.stderr)
         return 2 if summary["status"]=="incomplete" else 0
-    except (DataError,ModelError,PipelineError,OSError) as exc:
+    except (DataError,ModelError,PipelineError,OSError,sqlite3.DatabaseError) as exc:
         print(f"Error: {exc}",file=sys.stderr)
         return 1
 

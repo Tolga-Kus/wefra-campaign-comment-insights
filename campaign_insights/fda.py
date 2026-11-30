@@ -20,7 +20,8 @@ def query_url(ingredient,limit=10):
                 "count":"patient.reaction.reactionmeddrapt.exact","limit":limit})
 
 def enrich(conn,mode="live",ttl_hours=24):
-    stats={"fetched":0,"cache_hits":0,"failures":0,"missing_ingredients":0,"mode":mode}
+    stats={"fetched":0,"cache_hits":0,"failures":0,"stale_cache_hits":0,
+           "missing_ingredients":0,"mode":mode}
     ingredients={ingredient_key(r[0]) for r in conn.execute("SELECT active_ingredient FROM products")}
     stats["missing_ingredients"]=conn.execute("SELECT COUNT(*) FROM products WHERE TRIM(active_ingredient)=\'\'").fetchone()[0]
     for ingredient in sorted(ingredients-{""}):
@@ -63,6 +64,11 @@ def enrich(conn,mode="live",ttl_hours=24):
         except (RequestError,ValueError,TypeError) as exc:
             status,error="error",str(exc)
             stats["failures"]+=1
+            if cached and cached["status"] in ("ok","no_matches"):
+                with conn:
+                    conn.execute("UPDATE fda_cache SET error=? WHERE ingredient=?",(error,ingredient))
+                stats["stale_cache_hits"]+=1
+                continue
         with conn:
             conn.execute("""INSERT INTO fda_cache(ingredient,fetched_at,query_url,status,reactions_json,error)
                 VALUES(?,?,?,?,?,?) ON CONFLICT(ingredient) DO UPDATE SET fetched_at=excluded.fetched_at,

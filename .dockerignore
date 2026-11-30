@@ -1,0 +1,10 @@
+.git
+.env
+.env.*
+output
+data
+release
+*.bundle
+*.zip
+__pycache__
+*.pyc

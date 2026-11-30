@@ -48,3 +48,12 @@ CODE_VERSTEHEN_DE.md maps each component to plain German, shows how to reproduce
 A live run with qwen2.5:0.5b initially produced some truncated/invalid JSON and speculative explanations. We shortened the prompt, required a short quoted reason, constrained the structured-output reason length, and retained strict validation. The next full 20-comment integration run had no format errors. A small local model is still not a clinically validated classifier; disagreements are reported, not hidden.
 
 The synthetic evaluation also exposed an over-escaped word-boundary pattern for 'shaking'. The model itself had flagged that example, but the deterministic fallback missed it. The expression and regression coverage were corrected, and the safety-rule version was incremented so cached results are invalidated transparently.
+
+## V2 reliability and review work
+
+AI assistance was used again for the source review, market research, code, walkthrough and tests. The V2 review identified and corrected these issues:
+
+- Material issue: editing a comment removed the previous prediction from the current table, leaving no lasting history. Migration now captures the last V1 state and subsequent predictions are snapshotted. A regression test saves a human decision, edits the comment, and verifies that the previous text survives and the decision needs review again.
+- Material issue: a failed openFDA refresh replaced the last good result with an empty response. The new test forces a failure after a prior successful answer. The report preserves the fetched values and shows the error and their original date.
+- Documentation error: prior wording called the required export a six-column CSV. The brief names five columns and the original test asserted five. V2 fixes the wording and uses dedicated files for human decisions and campaign aggregates.
+- Operational issue: a rotating watcher state file could be disconnected from the active database. Receipts now persist with the database and include the delivered content and model configuration. A restart test verifies that the same two imports are not processed again.

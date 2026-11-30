@@ -86,3 +86,40 @@ In web/report.html steht pageSize=50. Ändere den Wert testweise auf 10, führe 
 7. Welche Teile entstanden mit KI, und welche Fehler haben wir bei der Prüfung korrigiert?
 
 Eine ehrliche Antwort auf eine unbekannte Detailfrage lautet beispielsweise: „Die Stelle würde ich mir im Code kurz ansehen und mit einem kleinen Test prüfen.“ Das ist besser als eine erfundene Erklärung.
+
+## Version 2 direkt ausprobieren
+
+Öffne die mitgelieferte HTML-Datei. In der Übersicht haben die Kennzahlen und Hauptbereiche eine Fragezeichen-Schaltfläche. Dort steht der Zweck der Funktion. „Zugehörigen Code zeigen“ springt an die passende Stelle. In „Code verstehen“ kannst du nach Dateinamen und Funktionen suchen. Wähle eine Zeilennummer, um eine Erklärung zu sehen.
+
+| Aufgabe im Gespräch | Was du zeigen und erklären kannst |
+| --- | --- |
+| Warum fehlen keine Kommentare wegen kaputter Zuordnung? | Öffne Lieferung 1. Ein unbekannter Post bleibt als Quell-ID erhalten. Lieferung 2 ergänzt ihn und verbindet den Kommentar mit dem Produkt. |
+| Was passiert mit einer bearbeiteten Nachricht? | Suche c001. Im Verlauf stehen der frühere Text und die spätere Bearbeitung. Die Ergebnisse bleiben versioniert. Eine Entscheidung zu einer alten Version gilt nicht für die neue. |
+| Was kostet eine Wiederholung? | Öffne die Laufhistorie. Zeige neue Analysen und Cache-Treffer. Bei identischer zweiter Lieferung werden alle 22 Ergebnisse wiederverwendet. Kosten in Euro hängen vom Anbieter ab. |
+| Was passiert, wenn die API ausfällt? | Die Seite zeigt die Störung. Bei einer früher erfolgreichen Abfrage bleiben die letzten Zahlen und ihr Abrufdatum sichtbar. |
+| Warum ist eine Bewertung nur ein Hinweis? | Zeige den Originaltext, den markierten Ausdruck und die Modellbegründung. Entscheide dann selbst, ob der Fall zur Fachprüfung gehört. |
+| Welche Pluspunkte sind eingebaut? | Vergleich mit Referenzlabels, automatischer Ordnerwächter und lokaler Docker-Start mit PostgreSQL. |
+
+### So kannst du das in drei Minuten erklären
+
+„Ich habe die Aufgabe mit KI-Unterstützung in einzelne Schritte zerlegt. Die Anwendung liest vier CSV-Dateien ein, verbindet sie und zeigt in der Prüfliste, welche Kommentare ein Mensch ansehen sollte.“
+
+1. Zeige c001. Erkläre, was sich am Text geändert hat und warum die Analyse wiederholt wurde.
+2. Öffne die Laufhistorie. Erkläre die vier neuen Analysen bei Lieferung 2: zwei neue Kommentare, ein geänderter Kommentar und ein später zugeordneter Post.
+3. Öffne eine Codezeile in der Prüffunktion. Erkläre, warum die menschliche Entscheidung an die angezeigte Version gebunden ist.
+4. Öffne den Modellvergleich. Nenne die Größe und Herkunft der Stichprobe. Erkläre, warum die Ergebnisse mit den Originaldaten geprüft werden müssen.
+5. Zeige optional den Ordnerwächter oder den PostgreSQL-Start, wenn nach Betrieb und Wiederholbarkeit gefragt wird.
+
+Eine gute kleine Live-Änderung ist die Seitengröße in web/app.js. Ändere pageSize vom Ausgangswert auf 10, starte den Bericht neu und prüfe in der Liste, ob sich nur die Anzeige ändert. Die Datenbank und die Analyse bleiben dabei erhalten.
+
+## Das Prinzip hinter den Bonuspunkten
+
+| Begriff | Erklärung in Alltagssprache |
+| --- | --- |
+| Referenzlabel | Eine erwartete Bewertung, die wir als Vergleich für dieselbe Eingabe verwenden. |
+| Falsch negativ | In der Stichprobe war ein Sicherheitshinweis markiert. Das Programm hat ihn übersehen. |
+| Falsch positiv | Das Programm hat vorsorglich markiert, obwohl die Referenz diese Markierung nicht enthält. |
+| Ordnerwächter | Ein Programm prüft regelmäßig, ob eine vollständige neue Lieferung bereitliegt. Es merkt sich erfolgreiche Lieferungen. |
+| Docker Compose | Eine Datei startet die verbundenen Programme mit ihren Einstellungen. |
+| PostgreSQL | Die Datenbank läuft als eigener Dienst. Oberfläche und Ordnerwächter verwenden dieselben Tabellen. |
+| Sperre | Pro Datenbank darf eine Verarbeitung gleichzeitig schreiben. Zwei gestartete Importe analysieren nicht parallel dieselben Kommentare. |
