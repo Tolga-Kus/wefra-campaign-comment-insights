@@ -38,6 +38,12 @@ def check_code(page):
     assert page.locator("#code-info").get_by_text("record_review",exact=True).is_visible()
     page.keyboard.press("Escape")
     expect(page.locator("dialog")).not_to_be_visible()
+    page.get_by_role("button", name="CSV-Vorprüfung erklären").click()
+    page.get_by_role("heading", name="Wie prüfe ich die CSV-Lieferungen vor dem Import?").wait_for()
+    page.get_by_role("button", name="Zugehörigen Code zeigen").click()
+    expect(page.locator("#code-info").get_by_text("check_deliveries", exact=True)).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator("dialog")).not_to_be_visible()
 
 def check_review(page):
     """Save a version-bound decision, reload and find it in the CSV export."""

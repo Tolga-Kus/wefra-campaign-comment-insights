@@ -1,0 +1,13 @@
+Campaign Comment Insights – Version 2.1
+
+1. Öffne output/report.html im Browser.
+2. Unter „Menschliche Prüfung“ findest du Fälle und ihren Verlauf.
+3. Unter „Lieferungen und Läufe“ öffnet „CSV-Vorprüfung erklären“ das neue Fenster.
+4. Über „Code verstehen“ kannst du Dateien, Funktionen und einzelne Zeilen ansehen.
+5. Mit python3 check_deliveries.py examples probierst du die Vorprüfung aus.
+
+CODE_VERSTEHEN_DE.md führt durch die Demo und die Live-Übung.
+README.md enthält die Startbefehle und die Hinweise zur GitHub-Abgabe.
+ANFRAGE_DATEN.md enthält die vorbereitete Rückfrage zum Aufgabenmaterial.
+
+In der Vorschau siehst du gekennzeichnete Beispieldaten. Die Originaldaten von WEFRA und der abschließende Lauf stehen aus.

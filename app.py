@@ -11,6 +11,7 @@ import secrets
 import sqlite3
 from urllib.parse import urlsplit
 
+from campaign_insights import __version__
 from campaign_insights.db import connect, is_postgres
 from campaign_insights.locks import BusyPipelineError, pipeline_lock
 from campaign_insights.report import csv_classifications, csv_reviews, csv_campaign_metrics, page_html, report_data
@@ -55,7 +56,7 @@ class ReviewServer(ThreadingHTTPServer):
 
 class Handler(BaseHTTPRequestHandler):
     """Serve only the report, health check and narrowly scoped review endpoints."""
-    server_version = "CampaignInsights/2.0"
+    server_version = f"CampaignInsights/{__version__}"
 
     def send_bytes(self, data, media, status=200, filename=None):
         """Send an explicit content type and disable shared caching."""

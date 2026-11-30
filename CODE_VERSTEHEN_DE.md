@@ -73,7 +73,7 @@ Jetzt kommen zwei neue Kommentare dazu. c001 wurde bearbeitet. Außerdem wird ei
 
 ### 3. Eine kleine Änderung erklären
 
-In web/report.html steht pageSize=50. Ändere den Wert testweise auf 10, führe main.py erneut aus und lade die Seite neu. Jetzt zeigt eine Tabellenseite höchstens zehn Kommentare. Die Datenbank und die Klassifikation ändern sich dadurch nicht.
+Öffne in einer Übungskopie `web/app.js`. Suche `const pageSize = 20` und ändere die Zahl testweise auf `10`. Lade den laufenden lokalen Bericht neu. Unter „Alle Kommentare“ zeigt die Seitennavigation jetzt „1 bis 10 von 22“. Du veränderst damit die Anzahl sichtbarer Zeilen pro Seite.
 
 ## Fragen, auf die du vorbereitet sein solltest
 
@@ -110,7 +110,9 @@ Eine ehrliche Antwort auf eine unbekannte Detailfrage lautet beispielsweise: „
 4. Öffne den Modellvergleich. Nenne die Größe und Herkunft der Stichprobe. Erkläre, warum die Ergebnisse mit den Originaldaten geprüft werden müssen.
 5. Zeige optional den Ordnerwächter oder den PostgreSQL-Start, wenn nach Betrieb und Wiederholbarkeit gefragt wird.
 
-Eine gute kleine Live-Änderung ist die Seitengröße in web/app.js. Ändere pageSize vom Ausgangswert auf 10, starte den Bericht neu und prüfe in der Liste, ob sich nur die Anzeige ändert. Die Datenbank und die Analyse bleiben dabei erhalten.
+### Dateien prüfen, bevor du die KI startest
+
+Beim Start von `python3 check_deliveries.py` liest die Vorprüfung beide Ordner in der richtigen Reihenfolge. Sie verwendet denselben Import wie der Hauptlauf. In `check_deliveries.py` siehst du, wie die Funktion `check_delivery` die vier erwarteten Dateinamen mit dem Inhalt des Ordners abgleicht. `check_label_file` prüft die optionale Liste mit Referenzbewertungen. Die Ausgabe enthält Dateinamen, Zahlen und Prüfhinweise. Die temporäre Datenbank verschwindet nach dem Lauf.
 
 ## Das Prinzip hinter den Bonuspunkten
 

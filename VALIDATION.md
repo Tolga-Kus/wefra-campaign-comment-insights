@@ -1,5 +1,9 @@
 # Verification record
 
+## V2.1 | 30 November 2026
+
+The 44-test regression suite passed. The input check successfully imported both synthetic deliveries in memory and validated 20 sample labels. It reported one unresolved comment after the first delivery and zero after the second. The tests also exercised missing files, a malformed CSV header and an invalid optional sample. Pointed at the current `data/` directory, the input check named all eight missing CSVs and reported the optional reference sample as missing.
+
 ## V2 | 30 November 2026
 
 | Check | Observed result |

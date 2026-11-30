@@ -37,7 +37,15 @@ python3 main.py examples/delivery_2 --provider ollama --model qwen2.5:3b --fda l
 python3 app.py --output output/live-example
 ```
 
-For the employer exports, place the actual folders under data/ and use:
+For the employer exports, place the actual folders under `data/`. The input check runs the same importer against a database in memory and reports missing files, unreadable CSVs, invalid headers, row findings and the state of the optional reference labels. It prints counts and issue categories locally before the model or API steps. If delivery 1 is missing or invalid, any checks on delivery 2 have that earlier status alongside them. An optional label error affects the bonus comparison only.
+
+```bash
+python3 check_deliveries.py
+```
+
+To try the check on the included synthetic inputs, run `python3 check_deliveries.py examples`. Exit code 0 indicates that both deliveries passed the input check. Exit code 2 flags missing or rejected input for inspection.
+
+To run the analysis:
 
 ```bash
 python3 main.py data/delivery_1 --output output/original

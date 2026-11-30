@@ -18,10 +18,47 @@ from campaign_insights.locks import pipeline_lock
 from campaign_insights.pipeline import PipelineError, run
 from campaign_insights.report import report_data
 from campaign_insights.reviews import ReviewConflict, record_review
+from check_deliveries import check_deliveries
 from evaluate import compare, evaluate
 from watch import main as watch_main
 
 ROOT = Path(__file__).resolve().parents[1]
+
+class DeliveryCheckTests(unittest.TestCase):
+    def test_represents_both_imports_and_a_valid_label_file(self):
+        with patch("campaign_insights.fda.request_json", side_effect=AssertionError("unexpected API request")):
+            result = check_deliveries(ROOT / "examples")
+        first, second = result["deliveries"]
+        self.assertTrue(result["input_ready"])
+        self.assertEqual(result["data_kind"], "synthetic")
+        self.assertEqual(first["import"]["unresolved_comments"], 1)
+        self.assertEqual(second["import"]["unresolved_comments"], 0)
+        self.assertEqual(result["labelled_sample"]["rows"], 20)
+
+    def test_names_all_missing_files_and_rejects_malformed_header(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / "delivery_1"
+            shutil.copytree(ROOT / "examples" / folder.name, folder)
+            (folder / "comments.csv").write_text('"unfinished\n', encoding="utf-8")
+            files_before = {path.relative_to(root) for path in root.rglob("*")}
+            result = check_deliveries(root)
+            self.assertEqual(files_before, {path.relative_to(root) for path in root.rglob("*")})
+        first, second = result["deliveries"]
+        self.assertFalse(result["input_ready"])
+        self.assertEqual(first["status"], "invalid")
+        self.assertIn("Malformed CSV in comments.csv", first["error"])
+        self.assertEqual(second["missing_files"], ["products.csv", "campaigns.csv", "posts.csv", "comments.csv"])
+
+    def test_invalid_bonus_sample_does_not_fail_required_input_check(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "data"
+            shutil.copytree(ROOT / "examples", root)
+            (root / "labelled_sample.csv").write_text("id,topic,sentiment,side_effect_flag\nc001,other,neutral,maybe\n",
+                                                        encoding="utf-8")
+            result = check_deliveries(root)
+        self.assertTrue(result["input_ready"])
+        self.assertEqual(result["labelled_sample"]["status"], "invalid")
 
 class ReviewAndAuditTests(unittest.TestCase):
     def setUp(self):

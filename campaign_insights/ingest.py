@@ -62,14 +62,14 @@ def read_csv(path: Path, return_headers=False):
     except csv.Error:
         dialect = csv.excel
     reader = csv.DictReader(io.StringIO(text, newline=""), dialect=dialect, strict=True)
-    if not reader.fieldnames:
-        raise DataError(f"No header row in {path.name}")
-    names = [clean(n).lower() for n in reader.fieldnames]
-    if len(names) != len(set(names)):
-        raise DataError(f"Duplicate column names in {path.name}")
-    reader.fieldnames = names
     result = []
     try:
+        if not reader.fieldnames:
+            raise DataError(f"No header row in {path.name}")
+        names = [clean(n).lower() for n in reader.fieldnames]
+        if len(names) != len(set(names)):
+            raise DataError(f"Duplicate column names in {path.name}")
+        reader.fieldnames = names
         for row in reader:
             if None in row:
                 raise DataError(f"Too many columns in {path.name}, line {reader.line_num}")

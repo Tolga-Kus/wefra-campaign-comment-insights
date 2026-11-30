@@ -12,6 +12,10 @@ PURPOSES = {
     "read_csv": "Liest die Kopfzeile und Datensätze aus einer CSV. Fehlerhafte Formen erhalten eine konkrete Meldung.",
     "normalise": "Bereinigt einen Datensatz und sammelt Hinweise, ohne die Quelle zu überschreiben.",
     "ingest": "Importiert die verbundenen Dateien in einer Transaktion und schützt neuere Bearbeitungen.",
+    "check_deliveries": "Prüft beide Lieferungen in ihrer Reihenfolge in einer temporären Datenbank im Arbeitsspeicher.",
+    "check_delivery": "Ermittelt fehlende Dateien und fasst die Ergebnisse des normalen CSV-Imports zusammen.",
+    "check_label_file": "Prüft, ob die optionalen Referenzbewertungen vorliegen und gültig sind.",
+    "read_labels": "Liest eindeutige Kommentar-IDs und gültige Referenzbewertungen für den Modellvergleich.",
     "digest": "Erzeugt aus einem Inhalt einen stabilen Fingerabdruck. Gleiche Eingaben ergeben denselben Wert.",
     "timestamp": "Prüft Zeitangaben und vereinheitlicht gültige Werte auf UTC.",
     "clean": "Bereinigt äußere Leerzeichen, BOM und Unicode. Interne Textstruktur bleibt erhalten.",
@@ -207,7 +211,7 @@ def javascript_reference(source):
 
 def code_catalog():
     """Include source, tests, prompts and configuration. Exclude credentials and data files."""
-    paths = [ROOT / file for file in ("main.py", "app.py", "start_demo.py", "evaluate.py", "watch.py",
+    paths = [ROOT / file for file in ("main.py", "app.py", "start_demo.py", "evaluate.py", "watch.py", "check_deliveries.py",
              "compose.yaml", "Dockerfile", ".github/workflows/checks.yml")]
     for folder in ("campaign_insights", "scripts", "tests"):
         paths.extend(sorted((ROOT / folder).glob("*.py")))
@@ -244,6 +248,7 @@ HELP = {
     "sentiment":help_item("Wie wird Stimmung gezählt?", "Die Übersicht zählt positive, neutrale und negative Kommentare je Kampagne. Offene und fehlgeschlagene Analysen werden als offene Analysen gezählt.", "web/app.js", "renderCampaigns"),
     "fda":help_item("Was zeigt openFDA?", "Die Werte zählen Reaktionen in spontan eingegangenen Meldungen zu einem Wirkstoff. Die Behörde weist darauf hin, dass sich daraus weder Häufigkeiten in der Bevölkerung noch Kausalität ableiten lassen.", "campaign_insights/fda.py", "enrich"),
     "quality":help_item("Was passiert mit Datenfehlern?", "Die Anwendung meldet Duplikate, fehlende Zuordnungen und ungültige Zeitangaben. Kommentare ohne Quell-ID erhalten eine technische Kennung und bleiben prüfbar.", "campaign_insights/ingest.py", "ingest"),
+    "preflight":help_item("Wie prüfe ich die CSV-Lieferungen vor dem Import?", "Starte im Projektordner python3 check_deliveries.py. Die Vorprüfung zeigt fehlende Dateien, fehlerhafte Spalten und Hinweise aus dem Import im Arbeitsspeicher. python3 check_deliveries.py examples verwendet die mitgelieferten Beispieldaten.", "check_deliveries.py", "check_deliveries"),
     "cache":help_item("Wann wird die KI erneut aufgerufen?", "Text, Sprache und relevanter Produktkontext bilden den Eingabe-Fingerabdruck. Erfolgreiche Ergebnisse mit gleichem Fingerabdruck und gleicher Modellkonfiguration können wiederverwendet werden.", "campaign_insights/pipeline.py", "classify_comments"),
     "versions":help_item("Welchen Stand habe ich geprüft?", "Zu jeder Auswertung gehören die damaligen Eingaben und eine Versionsnummer. Die Historie macht sichtbar, was sich geändert hat und welche Entscheidung damals getroffen wurde.", "campaign_insights/reviews.py", "version_history"),
     "runs":help_item("Was zeigt der Laufverlauf?", "Er zeigt Import, Analyse, API-Abfrage und Export. Jede Zeile stammt aus einem echten Lauf. Unterbrochene Verarbeitung und aufgeschobene Analysen haben einen sichtbaren Status.", "campaign_insights/tracing.py", "traced_step"),

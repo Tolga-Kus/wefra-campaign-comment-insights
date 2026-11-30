@@ -25,6 +25,18 @@ def expected_labels(row, number):
         raise ValueError(f"Inconsistent topic and safety flag in row {number}.")
     return gold
 
+def read_labels(sample_path):
+    """Read reference records and reject missing IDs, duplicate IDs and invalid labels."""
+    labels = []
+    seen = set()
+    for number, row in read_csv(Path(sample_path)):
+        ident = clean(row.get("comment_id") or row.get("id"))
+        if not ident or ident in seen:
+            raise ValueError(f"Missing or duplicate labelled ID in row {number}.")
+        seen.add(ident)
+        labels.append((ident, row, expected_labels(row, number)))
+    return labels
+
 def evaluate(db_path, sample_path):
     """Score only comparable predictions and account for each skipped reference row."""
     if not is_postgres(db_path) and not Path(db_path).is_file():
@@ -40,13 +52,8 @@ def evaluate(db_path, sample_path):
     label_totals = {}
     tp = fp = fn = tn = 0
     skipped_positive = 0
-    seen = set()
-    for number,row in read_csv(sample):
-        ident = clean(row.get("comment_id") or row.get("id"))
-        if not ident or ident in seen:
-            raise ValueError(f"Missing or duplicate labelled ID in row {number}.")
-        seen.add(ident)
-        gold = expected_labels(row, number)
+    labels = read_labels(sample)
+    for ident, row, gold in labels:
         pred = predicted.get(ident)
         reason = None
         if not pred or pred["status"] not in ("ok","demo"):
@@ -72,8 +79,8 @@ def evaluate(db_path, sample_path):
     scored, matched = len(cases), sum(case["exact"] for case in cases.values())
     disagreements.sort(key=lambda x:(not (x["expected"]["side_effect_flag"] and not x["predicted"]["side_effect_flag"]),x["comment_id"]))
     return {
-        "sample_kind":sample_kind,"sample_name":sample.name,"labelled":len(seen),
-        "coverage":scored/len(seen) if seen else None,"scored":scored,
+        "sample_kind":sample_kind,"sample_name":sample.name,"labelled":len(labels),
+        "coverage":scored/len(labels) if labels else None,"scored":scored,
         "exact_match":matched,"exact_agreement":matched/scored if scored else None,
         "safety_true_positives":tp,"safety_false_negatives":fn,"safety_false_positives":fp,
         "safety_true_negatives":tn,"unscored_positive_references":skipped_positive,
