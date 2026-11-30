@@ -63,6 +63,34 @@ PURPOSES = {
     "paging": "Teilt längere Tabellen in kleinere Seiten auf.",
     "loadServerState": "Fragt den aktuellen Stand beim laufenden lokalen Server ab.",
     "element": "Erstellt ein Browser-Element und befüllt Inhalte als Text.",
+    "$": "Findet das Element mit der angegebenen eindeutigen Kennung auf der Seite.",
+    "button": "Erzeugt eine Schaltfläche und verbindet sie mit ihrer Aktion.",
+    "helpButton": "Öffnet das passende Erklärfenster und gibt den Zweck für Screenreader an.",
+    "dateLabel": "Formatiert ein gespeichertes Datum für die Anzeige im Browser.",
+    "readLocalEvents": "Liest bereits gespeicherte Entscheidungen der Vorschau auf diesem Gerät.",
+    "activeReview": "Liefert den aktuellen Prüfstatus der angezeigten Analyseversion.",
+    "fillSelect": "Ersetzt die Auswahlmöglichkeiten und behält einen weiterhin gültigen Filter bei.",
+    "setFilters": "Befüllt die Filter mit Produkten und Kampagnen aus dem aktuellen Stand.",
+    "renderProvenance": "Zeigt Herkunft, Modell und Verarbeitungsstand neben der Überschrift.",
+    "renderMetrics": "Zählt Kommentare und Prüffälle in der Filterauswahl.",
+    "dialogContent": "Öffnet das gemeinsame Fenster und setzt Titel, Größe und Fokus.",
+    "handleDialogKey": "Schließt das geöffnete Fenster mit der Escape-Taste.",
+    "selectLine": "Markiert eine Quellzeile und zeigt ihren Hinweis an.",
+    "setFunctions": "Lädt die Funktionen der ausgewählten Datei und springt zur angefragten Stelle.",
+    "chooseFile": "Sucht nach passenden Dateinamen oder Funktionen und aktualisiert die Auswahl.",
+    "factList": "Erstellt eine Liste aus Feldnamen und Werten für die Fallansicht.",
+    "caseQuote": "Zeigt den Kommentar und hebt einen tatsächlich gefundenen Textausschnitt hervor.",
+    "caseHistory": "Ordnet frühere Modellversionen den jeweiligen Prüfentscheidungen zu.",
+    "reviewForm": "Zeigt das Bewertungsformular und prüft die Eingaben vor dem Speichern.",
+    "refreshView": "Lädt alle sichtbaren Bereiche aus dem aktuellen Datenstand neu.",
+    "csvField": "Maskiert Anführungszeichen in einem einzelnen CSV-Feld.",
+    "downloadCSV": "Stellt ausgewählte Spalten als herunterladbare Datei bereit.",
+    "exportClassifications": "Erstellt die fünf vorgegebenen Felder je Kommentar für die Ergebnisdatei.",
+    "exportReviewEvents": "Stellt die gespeicherten menschlichen Entscheidungen für die Weitergabe zusammen.",
+    "exportCampaignMetrics": "Erstellt Kennzahlen je Kampagne für die Nutzung in einem BI-Werkzeug.",
+    "resetPages": "Zeigt nach einem Filterwechsel wieder die erste Seite der Listen.",
+    "resetFilters": "Setzt Produkt, Kampagne, Suche und Prüfstatus auf die Ausgangswerte.",
+    "refreshFromButton": "Fragt den lokalen Server ab und zeigt gegebenenfalls eine Fehlermeldung.",
 }
 
 LINE_TEXT = {
@@ -156,18 +184,25 @@ def python_reference(path, source):
     return sorted(functions, key=lambda f:f["line"]), hints
 
 def javascript_reference(source):
-    """Index named UI functions using our convention of top-level declarations."""
-    declarations = list(re.finditer(r"(?m)^(?:async\s+)?function\s+(\w+)\s*\(([^)]*)\)", source))
+    """Index named JS functions and variable-bound arrows, including nested helpers."""
+    declarations = re.finditer(
+        r"(?m)^([ \t]*)(?:(?:async\s+)?function\s+([\w$]+)\s*\(([^)\n]*)\)"
+        r"|(?:const|let)\s+([\w$]+)\s*=\s*(?:async\s+)?\(([^)\n]*)\)\s*=>)", source
+    )
     functions = []
     for match in declarations:
-        name = match[1]
+        indent, name, arguments, arrow_name, arrow_args = match.groups()
+        name = name or arrow_name
+        arguments = arguments if arguments is not None else arrow_args
         line = source.count("\n", 0, match.start()) + 1
-        # Our functions use a closing brace in column one, even for nested handlers.
-        close = re.search(r"(?m)^}\s*$", source[match.end():])
+        line_tail = source[match.end():].split("\n", 1)[0].strip()
+        # Multiline functions close at the same indentation as their declaration.
+        close = re.search(r"(?m)^" + re.escape(indent) + r"}[ \t]*;?[ \t]*$",
+                          source[match.end():]) if line_tail == "{" else None
         end = source.count("\n", 0, match.end() + close.start()) + 1 if close else line
         functions.append({"name":name, "line":line, "end":end,
                           "purpose":PURPOSES.get(name, LINE_TEXT["function"]),
-                          "arguments":[p.strip() for p in match[2].split(",") if p.strip()], "calls":[],"doc":""})
+                          "arguments":[p.strip() for p in arguments.split(",") if p.strip()], "calls":[],"doc":""})
     return functions, {}
 
 def code_catalog():

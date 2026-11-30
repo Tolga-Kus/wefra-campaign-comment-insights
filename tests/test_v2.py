@@ -157,6 +157,9 @@ class ReviewAndAuditTests(unittest.TestCase):
         self.assertTrue(entry["source"].splitlines()[method["line"]-1].startswith("def run("))
         self.assertEqual(entry["hints"][method["line"]][0],"function")
         self.assertGreater(catalog["function_count"],50)
+        interface=next(f for f in catalog["files"] if f["path"]=="web/app.js")
+        nested=next(f for f in interface["functions"] if f["name"]=="selectLine")
+        self.assertGreater(nested["end"],nested["line"])
 
 if __name__=="__main__":
     unittest.main()
