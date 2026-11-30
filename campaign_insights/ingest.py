@@ -45,7 +45,7 @@ def issue(conn, run_id, entity, number, ident, kind, detail):
     conn.execute("INSERT INTO data_issues(run_id,entity,row_number,record_id,issue,detail) VALUES(?,?,?,?,?,?)",
                  (run_id,entity,number,ident,kind,detail))
 
-def read_csv(path: Path) -> list[tuple[int,dict]]:
+def read_csv(path: Path, return_headers=False):
     if not path.is_file():
         raise DataError(f"Missing required input file: {path}")
     content = path.read_bytes()
@@ -78,14 +78,18 @@ def read_csv(path: Path) -> list[tuple[int,dict]]:
             result.append((reader.line_num, row))
     except csv.Error as exc:
         raise DataError(f"Malformed CSV in {path.name}: {exc}") from exc
-    return result
+    return (names, result) if return_headers else result
 
 def normalise(table: str, row: dict) -> tuple[dict, list[tuple[str,str]]]:
     out, problems = {}, []
     for name, aliases in ALIASES[table].items():
         out[name] = next((clean(row[k]) for k in aliases if k in row and clean(row[k])), "")
     if not out.get("id"):
-        raise DataError("Missing primary ID")
+        if table == "comments":
+            out["id"] = "quarantine:" + digest({k:clean(v) for k,v in row.items()})[:24]
+            problems.append(("generated_missing_id","Source ID absent; assigned a deterministic technical quarantine ID. Preserve and review, never pretend this is an employer ID."))
+        else:
+            raise DataError("Missing primary ID")
     for k,v in row.items():
         if v is not None and clean(v) != v:
             problems.append(("normalised_value", f"Trimmed whitespace/BOM/nulls or normalised Unicode in column {k}"))
@@ -112,15 +116,16 @@ def normalise(table: str, row: dict) -> tuple[dict, list[tuple[str,str]]]:
 def ingest(conn, folder: str | Path, run_id: int) -> dict:
     folder = Path(folder)
     # Validate all four files and headers before the first database mutation.
-    deliveries = {t:read_csv(folder / f"{t}.csv") for t in TABLES}
+    loaded = {t:read_csv(folder / f"{t}.csv", return_headers=True) for t in TABLES}
+    deliveries = {t:loaded[t][1] for t in TABLES}
     for table, rows in deliveries.items():
-        headers = set(rows[0][1]) if rows else set()
-        if rows and not headers.intersection(ALIASES[table]["id"]):
+        headers = set(loaded[table][0])
+        if not headers.intersection(ALIASES[table]["id"]):
             raise DataError(f"{table}.csv has no recognised ID column")
         required = {"products":("name","active_ingredient"), "campaigns":("source_product_id",),
                     "posts":("source_campaign_id",), "comments":("text","source_post_id",)}[table]
         for field in required:
-            if rows and not headers.intersection(ALIASES[table][field]):
+            if not headers.intersection(ALIASES[table][field]):
                 raise DataError(f"{table}.csv missing column for {field}; supported: {ALIASES[table][field]}")
     stats = {"inserted":0,"updated":0,"unchanged":0,"stale_ignored":0,"rejected_rows":0}
     with conn:

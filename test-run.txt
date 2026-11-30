@@ -1,0 +1,30 @@
+test_api_failure_is_not_saved_as_zero_reports (test_pipeline.FDATests.test_api_failure_is_not_saved_as_zero_reports) ... ok
+test_count_query_and_same_ingredient_cache (test_pipeline.FDATests.test_count_query_and_same_ingredient_cache) ... ok
+test_no_matches_is_distinct_from_network_failure (test_pipeline.FDATests.test_no_matches_is_distinct_from_network_failure) ... ok
+test_offline_mode_makes_no_network_calls (test_pipeline.FDATests.test_offline_mode_makes_no_network_calls) ... ok
+test_bad_headers_are_rejected_even_when_file_has_no_data (test_pipeline.PipelineTests.test_bad_headers_are_rejected_even_when_file_has_no_data) ... ok
+test_changed_prompt_config_invalidates_cache (test_pipeline.PipelineTests.test_changed_prompt_config_invalidates_cache) ... ok
+test_empty_text_is_preserved_and_flagged (test_pipeline.PipelineTests.test_empty_text_is_preserved_and_flagged) ... ok
+test_export_has_exact_required_columns_and_lowercase_booleans (test_pipeline.PipelineTests.test_export_has_exact_required_columns_and_lowercase_booleans) ... ok
+test_foreign_delivery_cannot_mix_into_synthetic_database (test_pipeline.PipelineTests.test_foreign_delivery_cannot_mix_into_synthetic_database) ... ok
+test_import_deduplicates_and_preserves_orphans (test_pipeline.PipelineTests.test_import_deduplicates_and_preserves_orphans) ... ok
+test_malformed_csv_does_not_partially_import (test_pipeline.PipelineTests.test_malformed_csv_does_not_partially_import) ... ok
+test_missing_comment_id_stays_in_analysis_and_review (test_pipeline.PipelineTests.test_missing_comment_id_stays_in_analysis_and_review) ... ok
+test_model_errors_are_visible_and_retryable (test_pipeline.PipelineTests.test_model_errors_are_visible_and_retryable) ... ok
+test_non_ascii_and_leading_zero_id_roundtrip (test_pipeline.PipelineTests.test_non_ascii_and_leading_zero_id_roundtrip) ... ok
+test_old_delivery_does_not_undo_new_edit (test_pipeline.PipelineTests.test_old_delivery_does_not_undo_new_edit) ... ok
+test_repeat_delivery_calls_no_classifier (test_pipeline.PipelineTests.test_repeat_delivery_calls_no_classifier) ... ok
+test_script_in_comment_cannot_escape_report_data (test_pipeline.PipelineTests.test_script_in_comment_cannot_escape_report_data) ... ok
+test_second_delivery_only_analyses_new_changed_or_changed_context (test_pipeline.PipelineTests.test_second_delivery_only_analyses_new_changed_or_changed_context) ... ok
+test_english_and_german_signals_override_negative_model (test_pipeline.SafetyTests.test_english_and_german_signals_override_negative_model) ... ok
+test_flag_and_topic_are_consistent (test_pipeline.SafetyTests.test_flag_and_topic_are_consistent) ... ok
+test_injection_stays_inside_user_data (test_pipeline.SafetyTests.test_injection_stays_inside_user_data) ... ok
+test_ollama_response_is_validated_and_guarded (test_pipeline.SafetyTests.test_ollama_response_is_validated_and_guarded) ... ok
+test_rejects_string_boolean (test_pipeline.SafetyTests.test_rejects_string_boolean) ... ok
+test_rejects_unknown_labels_or_missing_fields (test_pipeline.SafetyTests.test_rejects_unknown_labels_or_missing_fields) ... ok
+test_remote_http_endpoint_is_rejected (test_pipeline.SafetyTests.test_remote_http_endpoint_is_rejected) ... ok
+
+----------------------------------------------------------------------
+Ran 25 tests in 0.226s
+
+OK

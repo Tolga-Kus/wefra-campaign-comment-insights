@@ -25,6 +25,7 @@ def atomic_text(path: Path,text: str):
 def report_data(conn,summary=None):
     classifications={r["comment_id"]:dict(r) for r in conn.execute("SELECT * FROM classifications")}
     rows=[]
+    missing_ids={r[0] for r in conn.execute("SELECT DISTINCT record_id FROM data_issues WHERE issue=\'generated_missing_id\' AND entity=\'comments\'")}
     for row in comment_rows(conn):
         classification=classifications.get(row["id"])
         unresolved=not row.get("product_id")
@@ -36,7 +37,8 @@ def report_data(conn,summary=None):
         row.update({k:classification[k] for k in ("topic","sentiment","side_effect_flag","reason","status","provider","model")})
         row["side_effect_flag"]=bool(row["side_effect_flag"])
         row["unresolved"]=unresolved
-        row["needs_review"]=bool(row["side_effect_flag"] or unresolved or row["status"] in ("pending","error"))
+        row["source_id_missing"]=row["id"] in missing_ids
+        row["needs_review"]=bool(row["side_effect_flag"] or unresolved or row["source_id_missing"] or row["status"] in ("pending","error"))
         rows.append(row)
     fda={r["ingredient"]:{**dict(r),"reactions":json.loads(r["reactions_json"])} for r in conn.execute("SELECT * FROM fda_cache")}
     products=[]

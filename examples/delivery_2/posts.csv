@@ -1,0 +1,5 @@
+post_id;campaign_id;text
+post01;camp01;Fictional campaign for sleep support
+post02;camp02;Fictional campaign for heartburn relief
+post03;camp03;Fictional campaign for skin cream
+missing_post;camp02;Previously absent source post
