@@ -1,0 +1,85 @@
+{
+  "provider": "ollama",
+  "model": "qwen2.5:1.5b",
+  "dataset": "synthetic development fixtures, not employer data",
+  "runs": [
+    {
+      "run_id": 1,
+      "status": "complete",
+      "dataset_kind": "synthetic",
+      "ingestion": {
+        "inserted": 29,
+        "updated": 0,
+        "unchanged": 1,
+        "stale_ignored": 0,
+        "rejected_rows": 0,
+        "unresolved_comments": 1
+      },
+      "classification": {
+        "attempted": 20,
+        "cache_hits": 0,
+        "failures": 0,
+        "circuit_breaker": false
+      },
+      "openfda": {
+        "fetched": 3,
+        "cache_hits": 0,
+        "failures": 0,
+        "missing_ingredients": 0,
+        "mode": "live"
+      }
+    },
+    {
+      "run_id": 2,
+      "status": "complete",
+      "dataset_kind": "synthetic",
+      "ingestion": {
+        "inserted": 3,
+        "updated": 1,
+        "unchanged": 28,
+        "stale_ignored": 0,
+        "rejected_rows": 0,
+        "unresolved_comments": 0
+      },
+      "classification": {
+        "attempted": 4,
+        "cache_hits": 18,
+        "failures": 0,
+        "circuit_breaker": false
+      },
+      "openfda": {
+        "fetched": 0,
+        "cache_hits": 3,
+        "failures": 0,
+        "missing_ingredients": 0,
+        "mode": "live"
+      }
+    },
+    {
+      "run_id": 3,
+      "status": "complete",
+      "dataset_kind": "synthetic",
+      "ingestion": {
+        "inserted": 0,
+        "updated": 0,
+        "unchanged": 32,
+        "stale_ignored": 0,
+        "rejected_rows": 0,
+        "unresolved_comments": 0
+      },
+      "classification": {
+        "attempted": 0,
+        "cache_hits": 22,
+        "failures": 0,
+        "circuit_breaker": false
+      },
+      "openfda": {
+        "fetched": 0,
+        "cache_hits": 3,
+        "failures": 0,
+        "missing_ingredients": 0,
+        "mode": "live"
+      }
+    }
+  ]
+}

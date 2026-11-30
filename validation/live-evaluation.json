@@ -1,0 +1,89 @@
+{
+  "scored": 19,
+  "exact_match": 14,
+  "exact_agreement": 0.7368421052631579,
+  "safety_true_positives": 10,
+  "safety_false_negatives": 0,
+  "safety_false_positives": 2,
+  "safety_recall": 1.0,
+  "safety_precision": 0.8333333333333334,
+  "skipped": [
+    {
+      "comment_id": "c001",
+      "reason": "Label text differs from current edited comment"
+    }
+  ],
+  "disagreements": [
+    {
+      "comment_id": "c008",
+      "expected": {
+        "topic": "other",
+        "sentiment": "positive",
+        "side_effect_flag": false
+      },
+      "predicted": {
+        "topic": "effect",
+        "sentiment": "positive",
+        "side_effect_flag": false
+      },
+      "reason": "Thank you for this great campaign."
+    },
+    {
+      "comment_id": "c009",
+      "expected": {
+        "topic": "spam",
+        "sentiment": "neutral",
+        "side_effect_flag": false
+      },
+      "predicted": {
+        "topic": "side_effect",
+        "sentiment": "negative",
+        "side_effect_flag": true
+      },
+      "reason": "The comment is a spam link promoting unrelated watches, which is irrelevant to the product and its active ingredient."
+    },
+    {
+      "comment_id": "c013",
+      "expected": {
+        "topic": "side_effect",
+        "sentiment": "neutral",
+        "side_effect_flag": true
+      },
+      "predicted": {
+        "topic": "side_effect",
+        "sentiment": "negative",
+        "side_effect_flag": true
+      },
+      "reason": "Missing text; human review required."
+    },
+    {
+      "comment_id": "c015",
+      "expected": {
+        "topic": "effect",
+        "sentiment": "negative",
+        "side_effect_flag": false
+      },
+      "predicted": {
+        "topic": "side_effect",
+        "sentiment": "negative",
+        "side_effect_flag": true
+      },
+      "reason": "Es hat leider gar nicht geholfen."
+    },
+    {
+      "comment_id": "c018",
+      "expected": {
+        "topic": "other",
+        "sentiment": "neutral",
+        "side_effect_flag": false
+      },
+      "predicted": {
+        "topic": "other",
+        "sentiment": "positive",
+        "side_effect_flag": false
+      },
+      "reason": "Missing text; human review required."
+    }
+  ],
+  "note": "Agreement is not proof of clinical safety. Synthetic labels are not an employer-data evaluation."
+}

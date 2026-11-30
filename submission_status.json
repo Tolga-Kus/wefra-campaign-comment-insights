@@ -1,0 +1,11 @@
+{
+  "implementation": "implemented_and_verified_with_synthetic_fixtures",
+  "original_employer_data": "missing",
+  "original_data_validation": "pending",
+  "github_repository": "not_published",
+  "email_submission": "not_sent",
+  "unit_tests": 31,
+  "synthetic_scale_comments": 3100,
+  "live_model": "qwen2.5:1.5b",
+  "live_openfda": true
+}

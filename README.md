@@ -182,7 +182,7 @@ Bonus C (Docker/PostgreSQL) is intentionally omitted: SQLite and the standard li
 
 ## Git and handover
 
-Development was committed incrementally from the first schema through implementation, regression fixes and documentation. AI_LOG.md discloses assistance and actual corrections. The release ZIP includes a portable Git bundle containing the complete commit history.
+Development was committed incrementally from the first schema through implementation, regression fixes and documentation. AI_LOG.md discloses assistance and actual corrections. The release ZIP includes the Git working repository and a portable Git bundle containing the complete commit history. It also contains output/ with a labelled synthetic-data report, CSV, SQLite snapshot and run summary, so python3 app.py can display the verified example immediately. Original-data processing should use --output output/original.
 
 To recover that history from the package:
 
