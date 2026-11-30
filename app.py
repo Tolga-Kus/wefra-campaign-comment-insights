@@ -20,11 +20,15 @@ def main(argv=None):
     p.add_argument("--output",type=Path,default=Path("output"))
     p.add_argument("--port",type=int,default=8000)
     p.add_argument("--host",default="127.0.0.1")
+    p.add_argument("--open-browser",action="store_true")
     args=p.parse_args(argv)
     if not (args.output/"report.html").is_file():
         p.error("No report.html found. Run main.py for a delivery first.")
     server=ThreadingHTTPServer((args.host,args.port),partial(Handler,directory=str(args.output.resolve())))
     print(f"Report available at http://{args.host}:{args.port} (Ctrl+C to stop)",flush=True)
+    if args.open_browser:
+        import webbrowser
+        webbrowser.open(f"http://{args.host}:{args.port}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

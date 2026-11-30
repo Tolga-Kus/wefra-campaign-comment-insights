@@ -11,8 +11,9 @@ from .ingest import digest
 ROOT = Path(__file__).resolve().parents[1]
 TOPICS = {"effect","side_effect","price_availability","usage_question","other","spam"}
 SENTIMENTS = {"positive","neutral","negative"}
-SAFETY_VERSION = "2026-11-30-v1"
-SAFETY = re.compile(r"nebenwirk|side[ -]?effects?|adverse|ausschlag|rash|allerg|übel|uebel|nause|erbrech|vomit|schwind|dizz|herzras|palpita|kopfschmerz|headache|atemnot|shortness of breath|juck|itch|brenn|burn|schwell|swell|ohnmä|ohnmae|faint|krampf|seizure|blut|bleed|durchfall|diarrh|verstopf|constipat|benommen|drows|müde|muede|taub|numb|zittern|tremor|verschlimm|worse|schlimmer|schwanger|pregnan|überdos|ueberdos|overdos|vergift|poison|schmerz|\bpain\b|\bsick\b|\bweird\b|komisch|druck auf|chest|bauchweh", re.I)
+SAFETY_VERSION = "2026-11-30-v3"
+RESPONSE_SCHEMA = {"type":"object","properties":{"topic":{"type":"string","enum":sorted(TOPICS)},"sentiment":{"type":"string","enum":sorted(SENTIMENTS)},"side_effect_flag":{"type":"boolean"},"reason":{"type":"string","minLength":1,"maxLength":160}},"required":["topic","sentiment","side_effect_flag","reason"],"additionalProperties":False}
+SAFETY = re.compile(r"nebenwirk|side[ -]?effects?|adverse|ausschlag|rash|allerg|übel|uebel|nause|erbrech|vomit|schwind|dizz|herzras|palpita|kopfschmerz|headache|atemnot|shortness of breath|juck|itch|brenn|burn|schwell|swell|ohnmä|ohnmae|faint|krampf|seizure|blut|bleed|durchfall|diarrh|verstopf|constipat|benommen|drows|müde|muede|taub|numb|zittern|tremor|verschlimm|worse|schlimmer|schwanger|pregnan|überdos|ueberdos|overdos|vergift|poison|schmerz|\bpain\b|\bsick\b|\bweird\b|komisch|druck auf|chest|bauchweh|\bshak|hard to swallow|difficulty swallowing", re.I)
 
 class ModelError(ValueError):
     pass
@@ -28,7 +29,7 @@ def validate_base_url(value: str) -> str:
 def validate_result(value) -> dict:
     if not isinstance(value,dict) or set(value)!={"topic","sentiment","side_effect_flag","reason"}:
         raise ModelError("Model output must contain exactly topic, sentiment, side_effect_flag, reason")
-    if value["topic"] not in TOPICS or value["sentiment"] not in SENTIMENTS:
+    if not isinstance(value["topic"],str) or not isinstance(value["sentiment"],str) or value["topic"] not in TOPICS or value["sentiment"] not in SENTIMENTS:
         raise ModelError("Model returned an unknown classification label")
     if type(value["side_effect_flag"]) is not bool:
         raise ModelError("side_effect_flag must be a JSON boolean, not a string or integer")
@@ -83,11 +84,15 @@ class Classifier:
             sentiment = "negative" if any(x in low for x in ("schlecht","teuer","worse","nicht","rash","übel")) else "positive" if any(x in low for x in ("gut","hilft","helps","works","besser")) else "neutral"
             return {"topic":topic,"sentiment":sentiment,"side_effect_flag":topic=="side_effect",
                     "reason":"DEMO: deterministic test rule; not an LLM analysis."}
-        messages = [{"role":"system","content":self.prompt},{"role":"user","content":json.dumps(self.input_data(row),ensure_ascii=False)}]
+        user_json=json.dumps(self.input_data(row),ensure_ascii=False)
+        if len(user_json.encode("utf-8"))>3000:
+            raise ModelError("Comment/context exceeds the supported input size; human review required. Input was not silently truncated.")
+        messages = [{"role":"system","content":self.prompt},{"role":"user","content":user_json}]
         if self.provider=="ollama":
             body=request_json(self.base_url+"/api/chat",{"model":self.model,"messages":messages,"stream":False,
-                              "format":"json","options":{"temperature":0,"num_ctx":4096,"num_predict":350}},timeout=self.timeout)
-            raw=body.get("message",{}).get("content") if isinstance(body,dict) else None
+                              "format":RESPONSE_SCHEMA,"options":{"temperature":0,"num_ctx":4096,"num_predict":350}},timeout=self.timeout)
+            message=body.get("message") if isinstance(body,dict) else None
+            raw=message.get("content") if isinstance(message,dict) else None
         else:
             body=request_json(self.base_url+"/chat/completions",{"model":self.model,"messages":messages,"temperature":0,
                               "response_format":{"type":"json_object"}},headers={"Authorization":"Bearer "+self.api_key},timeout=self.timeout)

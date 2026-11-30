@@ -33,11 +33,13 @@ pill(SUMMARY.dataset_kind==="synthetic"?"Synthetische Testdaten":"Bereitgestellt
 pill(SUMMARY.status==="complete"?"Verarbeitung abgeschlossen":SUMMARY.status==="demo"?"Regelbasierter Demo-Lauf":SUMMARY.status==="incomplete"?"Prüfung erforderlich":"Verarbeitungsstand: "+(SUMMARY.status||"unbekannt"),SUMMARY.status==="complete"?"ok":SUMMARY.status==="incomplete"?"bad":"warn");
 if(DATA.rows.length)pill(DATA.rows[0].provider+" · "+DATA.rows[0].model);
 $("updated").textContent=new Date(DATA.generated_at).toLocaleString("de-DE",{dateStyle:"short",timeStyle:"short"});
-function notice(text,error=false){$("notices").append(el("div",text,"notice"+(error?" error":"")))}
-if(SUMMARY.dataset_kind==="synthetic")notice("Diese Ansicht verwendet selbst erstellte Testdaten. Sie ist keine Auswertung der Originaldaten von WEFRA LIFE.");
-if(DATA.rows.some(r=>r.status==="demo"))notice("Demo-Modus: Die Klassifikation wurde mit festen Testregeln erzeugt. Es wurde kein Sprachmodell aufgerufen.");
+function notice(text,error=false){const n=el("div",text,"notice"+(error?" error":""));if(error)n.setAttribute("role","alert");$("notices").append(n)}
+const provenanceNotes=[];
+if(SUMMARY.dataset_kind==="synthetic")provenanceNotes.push("Synthetische Testdaten; die Originaldateien von WEFRA LIFE fehlen noch.");
+if(DATA.rows.some(r=>r.status==="demo"))provenanceNotes.push("Regelbasierte Demo ohne Sprachmodell.");
+if((SUMMARY.openfda||{}).mode!=="live")provenanceNotes.push("openFDA-Modus: "+((SUMMARY.openfda||{}).mode||"unbekannt")+".");
+if(provenanceNotes.length)notice(provenanceNotes.join(" "));
 if(DATA.rows.some(r=>r.status==="error"||r.status==="pending"))notice("Mindestens ein Kommentar konnte nicht vollständig analysiert werden. Diese Einträge bleiben zur menschlichen Prüfung markiert.",true);
-if((SUMMARY.openfda||{}).mode!=="live")notice("openFDA-Modus: "+((SUMMARY.openfda||{}).mode||"unbekannt")+". Fehlende API-Daten werden nicht durch erfundene Werte ersetzt.");
 if((SUMMARY.openfda||{}).failures)notice("openFDA konnte nicht für alle Wirkstoffe erfolgreich abgerufen werden. Details stehen bei den Produkten.",true);
 for(const p of DATA.products){const o=el("option",p.name);o.value=p.id;$("product").append(o)}
 const campaigns=new Map(DATA.rows.filter(r=>r.campaign_id).map(r=>[r.campaign_id,r.campaign_name]));

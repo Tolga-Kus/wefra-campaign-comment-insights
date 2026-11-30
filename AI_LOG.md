@@ -42,3 +42,9 @@ Correction: the test constructs the expected escape with chr(92), verifies the h
 ## Understanding and review
 
 CODE_VERSTEHEN_DE.md maps each component to plain German, shows how to reproduce behaviour and proposes a small live change. The candidate should work through it before discussing or submitting the repository.
+
+## Further findings from live integration and evaluation
+
+A live run with qwen2.5:0.5b initially produced some truncated/invalid JSON and speculative explanations. We shortened the prompt, required a short quoted reason, constrained the structured-output reason length, and retained strict validation. The next full 20-comment integration run had no format errors. A small local model is still not a clinically validated classifier; disagreements are reported, not hidden.
+
+The synthetic evaluation also exposed an over-escaped word-boundary pattern for 'shaking'. The model itself had flagged that example, but the deterministic fallback missed it. The expression and regression coverage were corrected, and the safety-rule version was incremented so cached results are invalidated transparently.

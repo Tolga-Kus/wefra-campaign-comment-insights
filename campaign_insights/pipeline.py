@@ -67,8 +67,8 @@ def run(folder,db_path,output_dir,classifier=None,fda_mode="live",progress=None)
         ingestion=ingest(conn,folder,run_id)
         classification=classify_comments(conn,classifier,progress)
         fda=enrich(conn,mode=fda_mode)
-        errors=classification["failures"] or fda["failures"] or ingestion["rejected_rows"]
-        status="incomplete" if errors else "demo" if classifier.provider=="demo" else "complete"
+        errors=classification["failures"] or fda["failures"] or fda["missing_ingredients"] or ingestion["rejected_rows"]
+        status="incomplete" if errors else "demo" if classifier.provider=="demo" else "offline" if fda_mode=="offline" else "complete"
         summary={"run_id":run_id,"status":status,"dataset_kind":kind,"ingestion":ingestion,"classification":classification,"openfda":fda}
         with conn:
             conn.execute("UPDATE runs SET finished_at=?,status=?,summary_json=? WHERE id=?",(now(),status,json.dumps(summary),run_id))

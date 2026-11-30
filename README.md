@@ -110,7 +110,7 @@ The prompt is in prompts/classify.txt. Every new or semantically changed comment
 
 Comment text is sent as untrusted JSON data in a user message, separate from system instructions. A conservative bilingual keyword backstop can raise a flag, never lower it. It intentionally accepts false alarms, including negated mentions such as 'no side effects'. Safety screening overrides efficacy/price/spam when a possible adverse effect is mentioned.
 
-If the model is unavailable or returns invalid output, the result is explicitly marked error and conservatively retained in human review. After three consecutive failures the pipeline stops further model requests, marks remaining comments as unanalysed, generates an incomplete report and exits 2. Error entries are retried on the next run. A failed classification never silently retains a stale previous 'safe' result.
+If the model is unavailable or returns invalid output, the result is explicitly marked error and conservatively retained in human review. After three consecutive failures the pipeline stops further model requests, marks remaining comments as unanalysed, generates an incomplete report and exits 2. Error entries are retried on the next run. A failed classification never silently retains a stale previous 'safe' result. Oversize comment/context payloads (over 3,000 UTF-8 bytes) are sent to human review as explicit errors rather than silently truncated; general long-text chunking is future work.
 
 **No LLM or finite keyword list can guarantee zero missed cases.** This is a review prioritisation tool, not a clinical decision system. Recall needs validation against representative independent labels and expert review before real use.
 

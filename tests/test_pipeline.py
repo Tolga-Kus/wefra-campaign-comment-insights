@@ -85,6 +85,10 @@ class PipelineTests(unittest.TestCase):
         self.write_rows("comments.csv",[["comment_id","post_id","text"],["","post01","I developed a rash after taking it"]])
         self.process();conn=self.read();rows=report_data(conn)["rows"]
         self.assertEqual(len(rows),1);self.assertTrue(rows[0]["needs_review"]);self.assertTrue(rows[0]["id"].startswith("quarantine:"));conn.close()
+    def test_missing_ingredient_prevents_complete_status(self):
+        self.write_rows("products.csv",[["product_id","product_name","active_ingredient"],["prod01","Unknown ingredient",""]])
+        summary=self.process();self.assertEqual(summary["status"],"incomplete")
+        self.assertEqual(summary["openfda"]["missing_ingredients"],1)
     def test_script_in_comment_cannot_escape_report_data(self):
         payload="</script><script>globalThis.compromised=true</script>"
         self.write_rows("comments.csv",[["comment_id","post_id","text"],["x","post01",payload]])
@@ -105,7 +109,7 @@ class SafetyTests(unittest.TestCase):
         self.assertTrue(validate_result({**GOOD,"topic":"side_effect"})["side_effect_flag"])
         self.assertEqual(validate_result({**GOOD,"side_effect_flag":True})["topic"],"side_effect")
     def test_english_and_german_signals_override_negative_model(self):
-        for text in ("Seitdem ist mir übel","I have a rash","It helps but gives me a headache","no side effects",""):
+        for text in ("Seitdem ist mir übel","I have a rash","It helps but gives me a headache","no side effects","Now I am shaking after taking the tablet","I find it hard to swallow",""):
             self.assertTrue(safety_backstop(GOOD,text)["side_effect_flag"],text)
     def test_ollama_response_is_validated_and_guarded(self):
         classifier=Classifier("ollama","test-model")
@@ -113,6 +117,23 @@ class SafetyTests(unittest.TestCase):
             result=classifier.classify({"text":"It helps but I have a rash"})
         self.assertTrue(result["side_effect_flag"]);self.assertEqual(request.call_args.kwargs["timeout"],90)
         self.assertEqual(request.call_args.args[1]["messages"][1]["role"],"user")
+    def test_oversize_input_is_not_silently_truncated(self):
+        classifier=Classifier("ollama","test")
+        with patch("campaign_insights.llm.request_json") as request:
+            with self.assertRaises(ModelError):classifier.classify({"text":"x"*4000})
+        request.assert_not_called()
+    def test_null_message_is_a_validation_error(self):
+        classifier=Classifier("ollama","test")
+        with patch("campaign_insights.llm.request_json",return_value={"message":None}):
+            with self.assertRaises(ModelError):classifier.classify({"text":"normal text"})
+    def test_api_provider_accepts_valid_json_and_uses_auth_header(self):
+        classifier=Classifier("openai","test-model",api_key="unit-test-placeholder")
+        with patch("campaign_insights.llm.request_json",return_value={"choices":[{"message":{"content":json.dumps(GOOD)}}]}) as request:
+            result=classifier.classify({"text":"This works well."})
+        self.assertEqual(result["topic"],"effect")
+        self.assertEqual(request.call_args.kwargs["headers"]["Authorization"],"Bearer unit-test-placeholder")
+    def test_unknown_structural_label_is_a_model_error(self):
+        with self.assertRaises(ModelError):validate_result({**GOOD,"topic":[]})
     def test_remote_http_endpoint_is_rejected(self):
         with self.assertRaises(ModelError):Classifier("ollama","test","http://unsafe.invalid")
     def test_injection_stays_inside_user_data(self):
@@ -146,6 +167,10 @@ class FDATests(unittest.TestCase):
         with patch("campaign_insights.fda.request_json",side_effect=RequestError("unavailable",503)):
             result=enrich(self.conn)
         self.assertEqual(result["failures"],1);self.assertEqual(self.conn.execute("SELECT status FROM fda_cache").fetchone()[0],"error")
+    def test_cached_error_is_reported_as_failure(self):
+        with patch("campaign_insights.fda.request_json",side_effect=RequestError("unavailable",503)):enrich(self.conn)
+        result=enrich(self.conn,mode="cached")
+        self.assertEqual(result["failures"],1);self.assertEqual(result["cache_hits"],0)
     def test_offline_mode_makes_no_network_calls(self):
         with patch("campaign_insights.fda.request_json",side_effect=AssertionError("offline")):
             result=enrich(self.conn,mode="offline")
