@@ -1,0 +1,216 @@
+# Campaign Comment Insights
+
+A small Python pipeline and self-contained web report for the WEFRA LIFE Junior Software Developer case study. It imports social-media CSV deliveries into SQLite, enriches ingredients with openFDA reaction counts, screens comments with an LLM, and preserves all potentially relevant comments for human review.
+
+**Current input limitation:** The email attachment contained the brief, but not the referenced employer CSV exports or labelled sample. The repository therefore includes clearly marked synthetic fixtures. No result on the original approximately 3,100 records is claimed. Original-data validation remains pending.
+
+## Quick start: local demo (no API key or dependencies)
+
+Requires Python 3.11+ and Git. Run commands from this repository's root.
+
+```bash
+python3 start_demo.py
+```
+
+This processes both synthetic deliveries with explicit deterministic demo rules, opens a browser and serves the report on http://127.0.0.1:8000. Stop with Ctrl+C. This mode does **not** call an LLM or openFDA and is labelled accordingly throughout the report.
+
+Equivalent commands:
+
+```bash
+python3 main.py examples/delivery_1 --provider demo --fda offline --output output/demo
+python3 main.py examples/delivery_2 --provider demo --fda offline --output output/demo
+python3 app.py --output output/demo
+```
+
+The HTML report also opens directly as a local file. The data and charts are embedded; no CDN or JavaScript package install is needed.
+
+## Real LLM + openFDA
+
+### Local Ollama (no hosted-model API key)
+
+Install Ollama using its official instructions, start it, and download a suitable instruction model. The example below uses a small multilingual model; it is a starting point, not a validated pharmacovigilance model.
+
+```bash
+ollama pull qwen2.5:3b
+python3 main.py examples/delivery_1 --provider ollama --model qwen2.5:3b --fda live --output output/live-example
+python3 main.py examples/delivery_2 --provider ollama --model qwen2.5:3b --fda live --output output/live-example
+python3 app.py --output output/live-example
+```
+
+For the employer exports, place the actual folders under data/ and use:
+
+```bash
+python3 main.py data/delivery_1 --output output/original
+python3 main.py data/delivery_2 --output output/original
+```
+
+This is the same pipeline for future folders with the same CSV structure. Do not mix synthetic and supplied data in the same database: the program refuses that combination. Change --output to use a separate database.
+
+### OpenAI-compatible endpoint
+
+Copy .env.example to .env or set environment variables:
+
+- LLM_PROVIDER=openai
+- LLM_MODEL: an available model at your chosen endpoint
+- LLM_BASE_URL: HTTPS base URL ending in /v1, or the provider's compatible base
+- LLM_API_KEY: your own credential
+
+Alternatively set OPENAI_API_KEY. No credentials are supplied, saved in SQLite or committed. Costs and provider access depend on your account. Remote model endpoints must use HTTPS; local loopback HTTP is allowed for testing.
+
+## Input schema
+
+Each delivery folder contains products.csv, campaigns.csv, posts.csv and comments.csv. UTF-8/BOM, Windows-1252 fallback, comma, semicolon and tab separators are supported. Header names are case-insensitive after trimming.
+
+| Entity | Canonical columns | Also recognised |
+| --- | --- | --- |
+| products | id, name, active_ingredient | product_id, product_name, ingredient, substance, substance_name, active_substance |
+| campaigns | id, name, product_id | campaign_id, campaign_name, title |
+| posts | id, campaign_id, text | post_id, post_text, content, caption, message |
+| comments | id, post_id, text, language, created_at, edited_at | comment_id, comment_text, comment, content, body, message; lang, locale; updated_at, modified_at |
+
+IDs and relation columns are required. The active-ingredient column is required; an empty value is retained and reported rather than inferred from a fictional product name. Language and timestamps are optional. Post text can be empty. Schema adaptation may be needed after the original headers are received; unknown columns remain in raw_json.
+
+## Database and relationships
+
+```mermaid
+erDiagram
+    PRODUCTS ||--o{ CAMPAIGNS : product_id
+    CAMPAIGNS ||--o{ POSTS : campaign_id
+    POSTS ||--o{ COMMENTS : post_id
+    COMMENTS ||--o| CLASSIFICATIONS : comment_id
+    RUNS ||--o{ DATA_ISSUES : run_id
+    PRODUCTS }o--o| FDA_CACHE : active_ingredient
+```
+
+The first three foreign-key relationships are nullable only when a supplied parent is missing. The original source_product_id/source_campaign_id/source_post_id is always retained. Foreign-key checks are enabled on every connection. IDs are strings so leading zeros survive. raw_json preserves unrecognised input columns and original values.
+
+## Cleaning decisions and observed synthetic problems
+
+These observations describe the supplied **synthetic fixtures**, not missing employer data.
+
+| Problem | Decision and reason |
+| --- | --- |
+| BOM, surrounding spaces, null characters, Unicode variants | Strip only outer whitespace/BOM/nulls; normalise NFC and CRLF. Preserve internal whitespace and the meaning of comment text. |
+| Same primary ID more than once | UPSERT by ID. A newer valid source timestamp wins. Without usable timestamps, last row wins deterministically. Log duplicates. |
+| An old delivery arrives again | Never overwrite a newer stored timestamp with an older or unversioned changed record. Log stale records. |
+| Missing timestamp | Keep it NULL. Record invalid supplied timestamps; never invent an edit date. Naive valid timestamps are interpreted as UTC and documented here. |
+| Missing parent post/campaign/product | Keep the child record and original relation ID. Store a nullable resolved FK; show it in human review. Resolve automatically if a later delivery supplies the parent. |
+| Missing comment ID | Preserve and classify it under an explicitly technical quarantine:<hash> ID. Always show it in human review. The same normalised row deduplicates; an edited row without a source ID cannot be reliably linked and needs human reconciliation. |
+| Missing ID in a parent entity | Preserve raw row in data_issues; exclude it from keyed entity tables; mark the run incomplete. Never manufacture a source identity. |
+| Empty comment | Preserve it and flag for human review; absence of text is not evidence of safety. |
+| Header-only file | Validate required headers even when there are zero data rows. |
+| Broken CSV or unknown required headers | Fail before importing any of the four entity files. The run failure remains in the audit table. |
+| Source HTML or script-like text | Store as data. Escape the embedded JSON and render values through textContent. It is never executed. |
+
+**Answer to the brief's orphan-post question:** We keep those comments, analyse them with the context available, and include them in human review with the original post ID visible. They are not deleted and are not assigned to an invented product. A later delivery can repair the relationship. A changed semantic product context triggers fresh classification.
+
+## LLM analysis and safety
+
+The prompt is in prompts/classify.txt. Every new or semantically changed comment is sent to the selected real LLM in normal mode. Results must contain exactly topic, sentiment, side_effect_flag and reason, with strict enums and an actual JSON boolean. Topic and safety flag are made consistent.
+
+Comment text is sent as untrusted JSON data in a user message, separate from system instructions. A conservative bilingual keyword backstop can raise a flag, never lower it. It intentionally accepts false alarms, including negated mentions such as 'no side effects'. Safety screening overrides efficacy/price/spam when a possible adverse effect is mentioned.
+
+If the model is unavailable or returns invalid output, the result is explicitly marked error and conservatively retained in human review. After three consecutive failures the pipeline stops further model requests, marks remaining comments as unanalysed, generates an incomplete report and exits 2. Error entries are retried on the next run. A failed classification never silently retains a stale previous 'safe' result.
+
+**No LLM or finite keyword list can guarantee zero missed cases.** This is a review prioritisation tool, not a clinical decision system. Recall needs validation against representative independent labels and expert review before real use.
+
+## Repeated deliveries and cache behaviour
+
+- Each entity has one primary-key row; source UPSERTs do not duplicate it.
+- Classification input hash covers normalised comment text, language, product name and active ingredient.
+- A separate configuration hash covers provider, endpoint, model, prompt and safety-rule version.
+- Unchanged input and configuration with a successful stored result: zero new LLM call.
+- New or changed comment/semantic context: classify again. Changes only to unrelated metadata do not spend a model call.
+- Changing the model or prompt deliberately invalidates previous classifications; this prevents mixed, unexplained results.
+- Each classification commits separately so an interrupted run can resume. CSV and HTML outputs are replaced atomically.
+- Deliveries are upserts, not full deletion snapshots: absent IDs do not delete historic comments.
+
+## openFDA
+
+One ingredient-level aggregate query, not thousands of individual report downloads:
+
+```text
+search=patient.drug.openfda.substance_name:"OMEPRAZOLE"
+count=patient.reaction.reactionmeddrapt.exact
+limit=10
+```
+
+The query is escaped and URL-encoded. Ingredient results are stored in fda_cache and reused across products with the same ingredient for 24 hours. The page retains the source query and retrieval time. HTTP 404/no matches, a successful response and a network failure are distinct states. Errors never appear as invented zero counts.
+
+--fda live fetches/reuses fresh data; --fda cached uses existing cached data and reports missing cache entries; --fda offline performs no API calls and visibly marks the limitation. The API is a spontaneous-report database: counts are not incidence rates, proof of causality or brand-specific counts for these fictional products. The report says this explicitly.
+
+## Outputs
+
+Under the chosen output folder:
+
+- insights.sqlite: entities, classifications, openFDA cache and audit runs.
+- classified_comments.csv with **exactly** comment_id, topic, sentiment, side_effect_flag, reason. Booleans are lower-case true/false. Incomplete/error cases remain conservatively flagged and are identified by their reason; the run status must be checked before calling this a completed analysis.
+- report.html: a self-contained, responsive report with campaign sentiment, per-product safety flags/openFDA counts, human-review list, all comments, filters/search, pagination and data-quality notes.
+- run_summary.json: ingestion/model/cache/error counts and provenance.
+
+The CSV covers all currently stored comments across deliveries. The review list also includes unresolved data-quality cases, even when no adverse-effect language is present.
+
+Exit codes: 0 for a successfully processed run (including clearly identified demo/offline modes), 1 for setup/input errors, 2 for incomplete processing. HTTP/model endpoints use bounded timeouts and retries for temporary failures. Operational status is visible in the report rather than inferred from an exit code alone.
+
+## Tests
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+The suite exercises real SQLite ingestion, repeated/out-of-order deliveries, new and edited comments, orphan repair, missing IDs, strict LLM validation, prompt injection as untrusted input, network failures, openFDA caching, exact CSV fields and HTML escaping. Network boundaries are mocked in deterministic tests; live connectivity evidence is recorded separately in VALIDATION.md.
+
+## Optional bonuses
+
+### A: compare against labels
+
+```bash
+python3 evaluate.py data/labelled_sample.csv --db output/original/insights.sqlite --output output/original/evaluation.json
+```
+
+The sample must have comment_id (or id), topic, sentiment and side_effect_flag. An optional text column detects labels invalidated by a later edit. The output includes exact agreement, safety recall/precision, disagreements and skipped records. No missing predictions are silently counted as correct. examples/labelled_sample.csv is synthetic development material, not independent validation.
+
+### B: automatic new deliveries
+
+```bash
+python3 watch.py data/incoming --output output/original --provider ollama --model qwen2.5:3b
+```
+
+The watcher looks for folders with all four CSVs, waits for two identical content-hash scans, processes them sequentially and persists completed hashes in watch-state.json. Changed folders rerun; the classification cache still skips unchanged comments. Failures are not marked complete. Use --once for a single controlled scan. Deliver complete folders atomically where possible.
+
+Bonus C (Docker/PostgreSQL) is intentionally omitted: SQLite and the standard library keep setup and explanation small. Docker is optional in the brief.
+
+## Git and handover
+
+Development was committed incrementally from the first schema through implementation, regression fixes and documentation. AI_LOG.md discloses assistance and actual corrections. The release ZIP includes a portable Git bundle containing the complete commit history.
+
+To recover that history from the package:
+
+```bash
+git clone campaign-comment-insights.git.bundle campaign-comment-insights
+cd campaign-comment-insights
+```
+
+To publish in your own authenticated GitHub session, create a dedicated repository, push the full history, and grant the intended reviewers access. Do not use the existing private MASCHINE OS repository for this separate assessment.
+
+```bash
+gh repo create wefra-campaign-comment-insights --private --source . --remote origin --push
+```
+
+No email submission or reviewer invitation is performed by this code. GitHub publication and original-data validation are still required for a complete employer hand-in.
+
+## What I would do next with more time
+
+1. Inspect and validate the actual employer exports and labelled sample; update the supported schema only from evidence.
+2. Measure safety recall on independent data, inspect every false negative with a qualified reviewer, improve multilingual coverage, and compare models.
+3. Introduce bounded batched inference, explicit throughput/cost budgets and structured-output schema support for providers that offer it.
+4. Track review decisions, preserve prior classification versions and add multi-user authentication before any shared deployment.
+5. Add deployment/ingestion observability, backups and migration tooling if this grows beyond a small assessment.
+
+## Primary references
+
+- https://open.fda.gov/apis/drug/event/how-to-use-the-endpoint/
+- https://open.fda.gov/apis/query-parameters/
+- https://docs.ollama.com/api/chat
+- https://docs.ollama.com/linux
+- https://ollama.com/library/qwen2.5

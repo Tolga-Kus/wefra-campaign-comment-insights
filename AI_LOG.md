@@ -1,0 +1,44 @@
+# AI assistance log
+
+## Tools and division of work
+
+ChatGPT/Codex assisted with reading the case brief, planning, generating the Python/SQLite/HTML implementation, creating synthetic fixtures, reviewing code and running verification. Commands ran in an isolated development sandbox. The developer account is Tolga Kus; the code is AI-assisted and is not represented as handwritten without help.
+
+The original WEFRA CSVs were not available. Synthetic fixtures are labelled and kept separate. Deterministic demo rules and mocked responses are never claimed to be real LLM results. Live checks, where run, are distinguished in VALIDATION.md. No employer submission has been sent.
+
+## Actual corrections during development
+
+### 1. Header-only files bypassed schema validation
+
+The first ingestion implementation inferred headers from the first data row. A header-only file with wrong column names therefore slipped through.
+
+How noticed: test_bad_headers_are_rejected_even_when_file_has_no_data failed because no DataError was raised.
+
+Correction: read_csv can return the actual header independently of data rows. All four files have their required columns validated before entity import. The regression test now passes.
+
+### 2. Comments without IDs could disappear from screening
+
+The first normalisation implementation rejected every missing primary ID into data_issues. Although raw input survived there, such a comment was absent from the normal classification/review flow, which is unsafe for a possible adverse-event mention.
+
+How noticed: test_missing_comment_id_stays_in_analysis_and_review expected a retained reviewable comment and found zero comments.
+
+Correction: only unidentified comments receive an explicitly technical, content-derived quarantine: ID. They are still classified and always shown for human review. Their source ID is never invented. The limitations for edited unidentifiable records are explained in README.md.
+
+### 3. An escaping assertion used the wrong representation
+
+The first XSS regression assertion expected two literal backslashes before u003c, while the HTML correctly contained the single JSON escape sequence.
+
+How noticed: the generated HTML did not contain the executable injected script, but the assertion still failed. Inspecting the escaped bytes showed the test expectation was wrong.
+
+Correction: the test constructs the expected escape with chr(92), verifies the hostile literal is absent and confirms the script delimiter is escaped. The implementation continues to render input via textContent.
+
+## Other assumptions corrected or made explicit
+
+- The initial conversation overestimated job fit from project themes; the brief explicitly requires Python and an ability to explain the solution. Assistance does not remove that expectation.
+- The optional local LLM installation first failed because zstd was absent. This was an environment issue, resolved without changing the assessment code.
+- Ingredients assigned to fictional products in examples are illustrative test assumptions; the employer's real ingredient mapping must come from its exports.
+- English/German keyword backstops are deliberately conservative and incomplete. A successful small test cannot support a 'never misses a side effect' guarantee.
+
+## Understanding and review
+
+CODE_VERSTEHEN_DE.md maps each component to plain German, shows how to reproduce behaviour and proposes a small live change. The candidate should work through it before discussing or submitting the repository.
