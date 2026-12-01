@@ -93,6 +93,21 @@ class WorkflowStatusTests(unittest.TestCase):
         with closing(connect(self.db)) as conn:
             self.assertEqual([row[0] for row in conn.execute("SELECT delivery FROM runs ORDER BY id")], ["delivery_1", "delivery_2"])
 
+    def test_second_delivery_waits_for_an_entirely_absent_first_folder(self):
+        first = self.inbox / "delivery_1"
+        archived = self.root / "archived"
+        first.rename(archived)
+        status = self.scan()
+        self.assertEqual(status["deliveries"][0]["previous_delivery"], "delivery_1")
+        with closing(connect(self.db)) as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0], 0)
+        archived.rename(first)
+        self.assertEqual(self.scan()["counts"]["complete"], 2)
+        first.rename(archived)
+        self.assertEqual(self.scan()["counts"]["complete"], 1)
+        with closing(connect(self.db)) as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0], 2)
+
     def test_changed_label_file_recomputes_without_reprocessing_csvs(self):
         first = self.scan()
         self.assertEqual(first["labels"]["scored"], 19)

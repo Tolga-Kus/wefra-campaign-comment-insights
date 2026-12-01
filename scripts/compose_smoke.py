@@ -44,6 +44,12 @@ def main():
     runs=state["data"]["runs"]
     assert state["data"]["database"] == "PostgreSQL"
     assert state["evaluation"]["labelled"] == 20 and state["evaluation"]["scored"] == 19
+    assert state["evaluation"]["field_matches"]["side_effect_flag"] > 0
+    proof = state["data"]["submission"]
+    assert proof["status"] == "example" and proof["csv"]["status"] == "matched", proof
+    assert proof["delivered"]["first"] and proof["delivered"]["second"], proof
+    delta = state["data"]["delivery_changes"]
+    assert delta["reused"] == 18 and len(delta["changes"]) == 4, delta
     assert state["data"]["automation"]["counts"]["complete"] == 2
     initial = state["data"]["automation"]["backup"]["latest"]
     assert initial["counts"]["delivery_receipts"] == 2 and initial["counts"]["comments"] == 22
@@ -84,7 +90,7 @@ def main():
     print(json.dumps({"comments":22,"new_analyses_on_delivery_2":4,"reused":18,
                       "saved_review":"verified","previous_version":"retained","csv_columns":5,
                       "watcher":"verified","preflight":"verified","automatic_evaluation":"19/20",
-                      "automatic_and_manual_backups":"verified"}))
+                      "automatic_and_manual_backups":"verified","submission_check":"verified"}))
 
 if __name__=="__main__":
     main()

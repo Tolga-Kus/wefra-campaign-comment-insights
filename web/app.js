@@ -25,7 +25,8 @@ const screens = {
   all:["Kommentare","Kommentartext, Kampagne, Produkt und Modellbefund durchsuchen."],
   runs:["Lieferungen","Dateien vorprüfen und den automatischen Import verfolgen."],
   evaluation:["Modellvergleich","Modellergebnisse mit vorab vergebenen Bewertungen abgleichen."],
-  backups:["Sicherungen","Datenbankstände sichern und vorhandene Wiederherstellungspunkte prüfen."]
+  backups:["Sicherungen","Datenbankstände sichern und vorhandene Wiederherstellungspunkte prüfen."],
+  submission:["Abgabecheck","Prüfe Datenherkunft, Verarbeitung und die gespeicherte Ergebnisdatei."]
 };
 const issueNames = {
   duplicate_id:"Doppelte ID", empty_comment:"Leerer Kommentar", invalid_timestamp:"Ungültige Zeitangabe",
@@ -239,6 +240,9 @@ function renderOverview(pending) {
   card.append(element("p",last.delivery+" · "+(runNames[last.status] || last.status),"activity-name"),
     element("p",dateLabel(last.finished_at || last.started_at),"muted"));
   if (stats) card.append(element("p",fmt.format(stats.attempted)+" neu analysiert · "+fmt.format(stats.cache_hits)+" wiederverwendet","activity-counts"));
+  const checkLink = element("a","Abgabecheck öffnen","button");
+  checkLink.href = "#submission";
+  card.append(checkLink);
 }
 
 function renderCampaigns(rows) {
@@ -522,18 +526,122 @@ function renderEvaluation() {
     root.append(element("p","Modellvergleich auf "+c.shared+" gemeinsamen Fällen · Veränderung bei übersehenen Fällen "+c.false_negative_delta,"muted"));
   }
   if (evaluation.evaluated_at) root.append(element("p","Geprüft am "+dateLabel(evaluation.evaluated_at),"note"));
+  if (evaluation.unscored_positive_references) {
+    root.append(element("p",fmt.format(evaluation.unscored_positive_references)+
+      " markierte Referenzfälle konnten nicht mit dem aktuellen Modellstand verglichen werden.","notice"));
+  }
+  if (evaluation.field_matches) {
+    const breakdown = element("div",null,"eval-splits");
+    const fields = element("section");
+    fields.append(element("h3","Treffer nach Feld"));
+    for (const [field,label] of [["topic","Thema"],["sentiment","Stimmung"],["side_effect_flag","Sicherheitsmarkierung"]]) {
+      fields.append(element("p",label+" · "+fmt.format(evaluation.field_matches[field])+
+        " von "+fmt.format(evaluation.scored)));
+    }
+    const languages = element("section");
+    languages.append(element("h3","Treffer nach Sprache"));
+    const names = {de:"Deutsch",en:"Englisch",other:"Andere Sprache",unknown:"Sprache fehlt"};
+    for (const [code,bucket] of Object.entries(evaluation.language_breakdown || {})) {
+      languages.append(element("p",names[code]+" · "+fmt.format(bucket.exact)+
+        " von "+fmt.format(bucket.scored)+" vollständig richtig"));
+    }
+    if (!languages.querySelector("p")) languages.append(element("p","Keine vergleichbaren Fälle.","muted"));
+    breakdown.append(fields,languages);
+    root.append(breakdown);
+  }
   const details = element("details",null,"section-details");
   details.append(element("summary","Abweichungen und fehlende Vergleiche ansehen"));
+  details.open = Boolean(evaluation.safety_false_negatives);
   for (const item of evaluation.disagreements || []) {
     const issue = element("div",null,"issue");
     const missed = item.expected.side_effect_flag && !item.predicted.side_effect_flag;
     issue.append(element("strong",item.comment_id+(missed ? " · Sicherheitshinweis übersehen" : "")),
-      element("div","Erwartet "+item.expected.topic+" / "+item.expected.sentiment+
-        " · Ergebnis "+item.predicted.topic+" / "+item.predicted.sentiment,"muted"));
+      element("div","Erwartet "+topicNames[item.expected.topic]+" / "+sentimentLabels[item.expected.sentiment]+
+        " · Ergebnis "+topicNames[item.predicted.topic]+" / "+sentimentLabels[item.predicted.sentiment],"muted"));
+    if (item.reason) issue.append(element("p",item.reason,"note"));
+    issue.append(button("Kommentar "+item.comment_id+" öffnen",()=>openCase(item.comment_id)));
     details.append(issue);
   }
-  for (const item of skipped) details.append(element("div",item.comment_id+" · "+item.reason,"issue muted"));
+  const skipReasons = {prediction_unavailable:"Erfolgreiche Analyse fehlt",
+    edited_text:"Die Referenz gehört zum früheren Kommentartext"};
+  for (const item of skipped) {
+    const issue = element("div",item.comment_id+" · "+(skipReasons[item.kind] || item.reason),"issue muted");
+    if (item.reference_flag) issue.append(element("p","Als möglicher Sicherheitshinweis markiert","note"));
+    details.append(issue);
+  }
   root.append(details);
+}
+
+function renderDeliveryChanges() {
+  const root = $("delivery-changes");
+  const record = state.delivery_changes;
+  root.replaceChildren();
+  if (!record) {
+    root.append(element("p","Nach der ersten Neuanalyse in Lieferung 2 erscheint hier der Vergleich.","empty"));
+    return;
+  }
+  const names = {new:"Neu",edited:"Text geändert",context:"Modellkontext geändert",
+    configuration:"Modellkonfiguration geändert",reanalysed:"Erneut analysiert"};
+  const counts = Object.fromEntries(Object.keys(names).map(key=>[key,0]));
+  for (const change of record.changes) counts[change.reason]++;
+  root.append(element("p","Lauf "+record.run_id+" · "+(runNames[record.status] || record.status)+
+    " · "+fmt.format(record.reused)+" frühere Ergebnisse wiederverwendet","muted"));
+  const summary = element("ul",null,"change-summary");
+  for (const [key,label] of Object.entries(names)) {
+    if (counts[key]) summary.append(element("li",fmt.format(counts[key])+" × "+label,"tag"));
+  }
+  root.append(summary);
+  const details = element("details",null,"section-details");
+  details.append(element("summary","Betroffene Kommentare ansehen"));
+  for (const change of record.changes.slice(0,12)) {
+    const row = element("div",null,"delivery-row delivery-head");
+    row.append(element("span",change.comment_id+" · "+names[change.reason]+
+      (["ok","demo"].includes(change.status) ? "" : " · Analyse offen")),
+      button("Fall öffnen",()=>openCase(change.comment_id)));
+    details.append(row);
+  }
+  if (record.changes.length > 12) details.append(element("p","Die CSV enthält alle Änderungen dieses Laufs.","note"));
+  root.append(details,button("Änderungen als CSV",()=>downloadCSV(
+    ["comment_id","version_id","change_reason","analysis_status"],record.changes.map(change=>
+      [change.comment_id,change.version_id,change.reason,change.status]),"delivery_2_changes.csv")));
+}
+
+function renderSubmission() {
+  const root = $("submission-data");
+  const check = state.submission;
+  root.replaceChildren();
+  if (!check) return;
+  const headlines = {example:"Vorschau mit Beispieldaten",ready:"Technische Prüfung bestanden",pending:"Technische Prüfung offen"};
+  root.append(element("p",headlines[check.status],"status-chip"+(check.status === "ready" ? "" : " status-hold")));
+  if (state.automation?.phase === "processing" || state.revision?.status === "running") {
+    root.append(element("p","Ein neuer Import läuft. Die Nachweise zeigen den Stand des letzten geladenen Berichts.","notice"));
+  }
+  const {delivered,csv,model,openfda,labels} = check;
+  const csvStatus = {matched:fmt.format(csv.records)+" Kommentare in fünf Spalten geprüft",
+    missing:"Ergebnisdatei fehlt",unreadable:"Ergebnisdatei ist nicht lesbar",mismatch:"Ergebnisdatei weicht von der Datenbank ab"};
+  const proof = [
+    ["Originaldaten",check.origin === "supplied" ? "Bereitgestellte Daten im aktiven Lauf" :
+      "Abschließender Lauf mit WEFRA-Daten steht aus",check.origin === "supplied"],
+    ["Lieferung 1",delivered.first ? "Abgeschlossen in Lauf "+delivered.first : "Importnachweis fehlt",delivered.first],
+    ["Lieferung 2",delivered.second ? "Nach Lieferung 1 verarbeitet in Lauf "+delivered.second :
+      "Geordneter Importnachweis fehlt",delivered.second],
+    ["Wiederholung",delivered.replay ? "0 neue Analysen · "+fmt.format(delivered.replay.reused)+
+      " wiederverwendet in Lauf "+delivered.replay.id : "Wiederholung mit unveränderten Modelleingaben steht aus",delivered.replay],
+    ["Ergebnis-CSV",csvStatus[csv.status],csv.status === "matched" && csv.records > 0],
+    ["Sprachmodell",fmt.format(model.real)+" von "+fmt.format(model.total)+" durch ein Sprachmodell analysiert"+
+      (model.demo ? " · "+fmt.format(model.demo)+" mit Demoregeln" : ""),model.total > 0 && model.real === model.total],
+    ["openFDA",fmt.format(openfda.checked)+" von "+fmt.format(openfda.total)+" Produkten mit geprüfter Abfrage",
+      openfda.total > 0 && openfda.checked === openfda.total],
+    ["Referenzlabels (optional)",labels ? fmt.format(labels.scored)+" von "+fmt.format(labels.labelled)+" vergleichbar" :
+      "Aktueller Vergleich steht aus",labels?.scored]
+  ];
+  for (const [label,detail,done] of proof) {
+    const row = element("div",null,"delivery-row");
+    const head = element("div",null,"delivery-head");
+    head.append(element("strong",label),element("span",done ? "Belegt" : "Offen","tag "+(done ? "ok" : "warn")));
+    row.append(head,element("p",detail,"note"));
+    root.append(row);
+  }
 }
 
 function renderBackups() {
@@ -945,8 +1053,10 @@ async function pollProgress() {
       await loadServerState();
     } else {
       const backupBefore = JSON.stringify([state.automation?.backup,state.backups]);
+      const importingBefore = state.automation?.phase === "processing";
       state.automation = progress.automation;
       renderWorkflow();
+      if (importingBefore !== (state.automation?.phase === "processing")) renderSubmission();
       state.backups = progress.backups;
       if (!backupBusy && backupBefore !== JSON.stringify([state.automation?.backup,state.backups])) renderBackups();
       setConnectionMessage("");
@@ -963,9 +1073,11 @@ function refreshView() {
   renderProvenance();
   render();
   renderRuns();
+  renderDeliveryChanges();
   renderWorkflow();
   renderEvaluation();
   renderBackups();
+  renderSubmission();
 }
 
 function csvField(value) {

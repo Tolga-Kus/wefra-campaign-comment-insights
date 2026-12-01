@@ -13,6 +13,7 @@ jobs:
           python-version: '3.12'
       - run: python -m unittest discover -s tests -v
       - run: python check_deliveries.py examples
+      - run: python verify_submission.py --demo
       - run: python scripts/check_scale.py
   postgres-compose:
     runs-on: ubuntu-latest
@@ -20,6 +21,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker compose up --build -d --wait
       - run: python3 scripts/compose_smoke.py
+      - run: docker compose exec -T web python verify_submission.py --demo
       - run: docker compose exec -T db createdb -U campaign campaign_recovery_check
       - run: docker compose exec -T -e RECOVERY_DATABASE_URL=postgresql://campaign:campaign-demo-local@db:5432/campaign_recovery_check web python -m scripts.postgres_recovery_check
       - if: failure()

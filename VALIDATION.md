@@ -1,5 +1,18 @@
 # Verification record
 
+## V2.4 | Hand-in rehearsal and delivery evidence
+
+| Check | Observed result |
+| --- | --- |
+| Python suite | 58 tests passed. New coverage checks the absent first delivery, a modified result file, invalidated replay evidence after a model change, and model comparison breakdowns. |
+| Offline rehearsal | The two synthetic deliveries made 20 and 4 analyses and reused 18 at the second step. Repeating delivery 2 triggered zero new analyses and reused 22. The saved export matched the database and contained the required five columns. |
+| Case changes | The second delivery had two new comments, one edit and one change to the context used by the model. The replay retained this change list. |
+| Input ordering | A complete delivery 2 waited with no import when delivery 1 was absent. After delivery 1 appeared, both were processed in order. Removing the already processed first folder preserved the stored completion state. |
+| Label comparison | The updated comparison exposes counts by field and comment language. A deliberate missed safety flag in the test data was prioritised, and the edited reference comment remained separately unscored. |
+| Load and reuse | The 3,100-comment fixture passed. The repeat reused 3,100 classifications and made zero new analyses in demo mode. |
+
+The hand-in check runs on saved data and reports examples as examples. The original-run and repository access requirements remain pending.
+
 ## V2.3 | Backup, recovery and review
 
 | Check | Observed result |

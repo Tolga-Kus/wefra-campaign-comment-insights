@@ -219,6 +219,10 @@ summary { font-weight: 690 }
 .eval-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 12px 0 }
 .eval-grid div { border: 1px solid var(--line); background: #f3f8fa; border-radius: 9px; padding: 10px; font-size: .8rem; overflow-wrap: anywhere }
 .eval-grid strong { display: block; font-size: 1.27rem; margin-top: 3px }
+.eval-splits { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 12px }
+.eval-splits section { border: 1px solid var(--line); padding: 10px 12px; border-radius: 9px }
+.eval-splits p { margin: 4px 0 }
+.change-summary { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0 }
 
 dialog {
   width: min(790px, calc(100% - 24px)); max-width: none; max-height: min(92vh, 920px);
@@ -265,7 +269,7 @@ mark { background: #fce0a8; color: #572e17 }
   .brand { margin: 0; align-self: center }
   .brand br { display: none }
   .brand-mark { flex-basis: 31px; height: 31px; font-size: .98rem }
-  .sidebar nav { grid-row: 2; grid-column: 1 / -1; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px }
+  .sidebar nav { grid-row: 2; grid-column: 1 / -1; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px }
   nav a, .side-action { min-height: 38px; padding: 6px 7px; font-size: .79rem; overflow-wrap: anywhere }
   .side-action { width: auto; margin: 0; grid-column: 2; grid-row: 1 }
   main { padding: 13px 12px 24px }

@@ -26,6 +26,8 @@ The packaged HTML also opens as a standalone file. It embeds the data and source
 
 The workspace opens on an overview with links to the review queue, comments, deliveries, the reference comparison, and recovery points. Searches and product filters carry over between the overview and comment views. In the queue, the review-reason filter shows marked signals, pending analyses, missing data or reopened cases. After saving a decision, the next matching open case is available from the confirmation. The local server connects CSV preflight to the configured inbox and serves the current CSV exports.
 
+Run a complete offline rehearsal in a temporary database with `python3 verify_submission.py --demo`. It processes both examples, repeats delivery 2 and checks the five-column output against the stored analysis. The demo creates no model or openFDA requests.
+
 ## Real LLM + openFDA
 
 ### Local Ollama (no hosted-model API key)
@@ -187,6 +189,8 @@ python3 evaluate.py data/labelled_sample.csv --db output/original/insights.sqlit
 
 The sample needs comment_id (or id), topic, sentiment and side_effect_flag. A text column, if present, detects labels invalidated by a later edit. The report includes coverage, exact agreement, recall, precision, false alarms, missed safety cases and skipped labels. Passing --compare-db BASELINE.sqlite compares the same inputs and labels across models. The included sample consists of synthetic development labels.
 
+The dashboard also shows agreement for topic, sentiment and the safety flag separately, plus exact agreement by recorded comment language. A missed safety case opens the disagreement list automatically. Each disagreement links to the saved case and shows the model's reason. Skipped reference cases with a safety label are counted separately from misses on comparable cases.
+
 The watcher looks for `labelled_sample.csv` beside the delivery folders. It updates the comparison when the input file or the completed analysis changes. A retained comparison from an earlier run is marked as a saved result. Absent or malformed labels are visible in the dashboard and the input check.
 
 ### B: automatic new deliveries
@@ -198,6 +202,8 @@ python3 app.py --output output/original --inbox data
 ```
 
 The watcher waits for two matching snapshots of a complete folder. A later numbered delivery waits when an earlier numbered folder is present with missing or unusable input files. It processes a private copy and stores a receipt in the active database after success. Only one watcher owns that database at a time. Failed runs retry with backoff. Use `--once` for a controlled scan. When another program exports into the inbox, prepare the folder outside it and move the complete folder in.
+
+Delivery 2 also waits when the first folder is entirely absent, until a run for delivery 1 is recorded in the same database. A processed first folder can be moved out of the inbox. Under **Lieferungen**, the change list uses stored analysis versions to show new comments, edited text, changed model input and configuration changes from the latest second-delivery run with new versions. The separate change CSV contains all those cases. An unchanged repeat preserves this evidence.
 
 ### C: Docker Compose and PostgreSQL
 
@@ -222,6 +228,7 @@ The watcher retries when the model becomes ready. Set the model options in an en
 ```bash
 docker compose up --build -d --wait
 python3 scripts/compose_smoke.py
+docker compose exec -T web python verify_submission.py --demo
 ```
 
 The smoke check waits for the watcher, verifies 22 comments and the change/cache counts, records a test review and checks the required export plus the backup API. Use `docker compose down` to stop the stack while retaining the database and backup volumes.
@@ -272,6 +279,18 @@ The run log records import, classification, openFDA and export timings. It also 
 
 Development was committed incrementally from the first schema through implementation, regression fixes and documentation. AI_LOG.md discloses assistance and actual corrections. The release ZIP includes the Git working repository and a portable Git bundle containing the complete commit history. It also contains output/ with a labelled synthetic-data report, CSV, SQLite snapshot and run summary, so python3 app.py can display the verified example immediately. Original-data processing should use --output output/original.
 
+The requested reviewer entry point is the GitHub repository. A domain or shared server is optional. Before preparing the repository link, use the same local Python command once per delivery, keep both runs in the same database and repeat delivery 2 with the same model and options:
+
+```bash
+python3 check_deliveries.py data
+python3 main.py data/delivery_1 --output output/original
+python3 main.py data/delivery_2 --output output/original
+python3 main.py data/delivery_2 --output output/original
+python3 verify_submission.py --output output/original
+```
+
+The last command checks the saved analysis, openFDA lookups, ordered imports, zero-new-analysis replay and exact saved CSV. It returns 2 if the technical evidence is incomplete. If supplied, use the optional labels command from Bonus A. **Abgabecheck** shows the same local evidence, including which data was used. GitHub access needs to be checked with the intended reviewer separately.
+
 To recover that history from the package:
 
 ```bash
@@ -279,7 +298,7 @@ git clone campaign-comment-insights.git.bundle campaign-comment-insights
 cd campaign-comment-insights
 ```
 
-To publish in your own authenticated GitHub session, create a dedicated repository, push the full history, and grant the intended reviewers access. Do not use the existing private MASCHINE OS repository for this separate assessment.
+To publish in your own authenticated GitHub session, create a dedicated repository, push the full history, and grant the intended reviewers access. Keep the assessment separate from the MASCHINE OS repository. The ignore file excludes supplied CSVs, model credentials and local outputs. Review the intended files and history before sharing the repository.
 
 ```bash
 gh repo create wefra-campaign-comment-insights --private --source . --remote origin --push

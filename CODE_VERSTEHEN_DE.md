@@ -111,10 +111,10 @@ Unter **Sicherungen** siehst du, wie viele Kommentare und Prüfentscheidungen de
 „Ich habe die Aufgabe mit KI-Unterstützung in einzelne Schritte zerlegt. Die Anwendung liest vier CSV-Dateien ein, verbindet sie und zeigt in der Prüfliste, welche Kommentare ein Mensch ansehen sollte.“
 
 1. Zeige c001. Erkläre, was sich am Text geändert hat und warum die Analyse wiederholt wurde.
-2. Öffne die Laufhistorie. Erkläre die vier neuen Analysen bei Lieferung 2: zwei neue Kommentare, ein geänderter Kommentar und ein später zugeordneter Post.
+2. Öffne unter **Lieferungen** die Änderungen aus Lieferung 2. Zwei Kommentare kamen dazu. Bei c001 änderte sich der Text. Ein bereits bekannter Kommentar bekam nachträglich seinen Produktkontext. Die übrigen 18 Ergebnisse wurden übernommen.
 3. Öffne eine Codezeile in der Prüffunktion. Erkläre, warum die menschliche Entscheidung an die angezeigte Version gebunden ist.
 4. Öffne den Modellvergleich. Nenne die Größe und Herkunft der Stichprobe. Erkläre, warum die Ergebnisse mit den Originaldaten geprüft werden müssen.
-5. Zeige optional den Ordnerwächter oder den PostgreSQL-Start, wenn nach Betrieb und Wiederholbarkeit gefragt wird.
+5. Öffne den **Abgabecheck**. Zeige die fünf Spalten der Ergebnisdatei und erkläre, warum beim Wiederholen keine neuen Analysen anfallen.
 
 ### Dateien prüfen, bevor du die KI startest
 

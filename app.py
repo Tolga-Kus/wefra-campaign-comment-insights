@@ -18,6 +18,7 @@ from campaign_insights.locks import BusyPipelineError, pipeline_lock
 from campaign_insights.report import (active_evaluation, csv_classifications, csv_reviews, csv_campaign_metrics,
                                       page_html, read_json_object, report_data, report_revision)
 from campaign_insights.reviews import ReviewConflict, record_review
+from campaign_insights.submission import delivery_changes, submission_check
 from check_deliveries import check_deliveries
 from main import load_env
 
@@ -53,9 +54,11 @@ class ReviewServer(ThreadingHTTPServer):
                     conn.execute("BEGIN")
                 data = report_data(conn)
                 data["revision"] = report_revision(conn)
+                revision = data["revision"]
+                evaluation = active_evaluation(self.output, revision["run_id"], revision["status"])
+                data["submission"] = submission_check(conn, data, self.output, evaluation)
         data.update(self.workflow())
-        revision = data["revision"]
-        evaluation = active_evaluation(self.output, revision["run_id"], revision["status"])
+        data["delivery_changes"] = delivery_changes(data)
         return data, evaluation
 
     def workflow(self):

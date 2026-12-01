@@ -192,7 +192,11 @@ def page_html(data, *, interactive=False, evaluation=None):
 
 def render_report(conn,output_dir,summary=None):
     """Produce a portable HTML snapshot for review and presentation."""
+    from .submission import delivery_changes, submission_check
+
     data=report_data(conn,summary)
     data["automation"] = read_json_object(Path(output_dir) / "automation.json")
     evaluation = active_evaluation(output_dir, data["summary"].get("run_id"), data["summary"].get("status"))
+    data["submission"] = submission_check(conn, data, output_dir, evaluation)
+    data["delivery_changes"] = delivery_changes(data)
     atomic_text(Path(output_dir)/"report.html",page_html(data,evaluation=evaluation))

@@ -1,4 +1,4 @@
-Campaign Comment Insights – Version 2.3
+Campaign Comment Insights – Version 2.4
 
 1. Öffne output/report.html im Browser.
 2. Unter „Prüfliste“ findest du Fälle und ihren Verlauf. Suche nach „Herzrasen“ und öffne c001.
@@ -6,12 +6,19 @@ Campaign Comment Insights – Version 2.3
 4. „Modellvergleich“ zeigt, wie viele Referenzfälle bewertbar waren und wo das Ergebnis abweicht.
 5. „Sicherungen“ zeigt gespeicherte Datenbankstände. Im lokalen Betrieb kannst du sie erstellen und prüfen.
 6. „Code verstehen“ öffnet Dateien, Funktionen und einzelne Quellzeilen.
+7. „Abgabecheck“ prüft den Datenstand, die beiden Importe, die Wiederholung
+   ohne neue Analysen und die gespeicherte Ergebnis-CSV.
 
 Für die arbeitende Demo öffne Terminal im Projektordner und starte python3 start_demo.py.
 Öffne anschließend http://127.0.0.1:8000. Der Ordnerwächter importiert beide Beispiele.
+Mit python3 verify_submission.py --demo prüfst du beide Lieferungen und die
+Wiederholung einmal vollständig in einer temporären Datenbank.
 
 CODE_VERSTEHEN_DE.md führt durch die Demo und die Live-Übung.
 README.md enthält die Startbefehle, die Wiederherstellung und die Hinweise zur GitHub-Abgabe.
 ANFRAGE_DATEN.md enthält die vorbereitete Rückfrage zum Aufgabenmaterial.
 
 In der Vorschau siehst du gekennzeichnete Beispieldaten. Die Originaldaten von WEFRA und der abschließende Lauf stehen aus.
+
+Für WEFRA brauchst du den Link zu einem eigenen GitHub-Repository und Zugriff
+für die Prüfer. Eine Domain ist optional. Der Git-Verlauf steckt bereits im Paket.

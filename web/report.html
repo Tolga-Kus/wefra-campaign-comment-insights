@@ -22,6 +22,7 @@
       <a href="#runs">Lieferungen</a>
       <a href="#evaluation">Modellvergleich</a>
       <a href="#backups">Sicherungen</a>
+      <a href="#submission">Abgabecheck</a>
     </nav>
     <button class="side-action" type="button" id="show-code">Code verstehen <span aria-hidden="true">↗</span></button>
   </aside>
@@ -121,6 +122,13 @@
           <div id="preflight-result" class="result-list" aria-live="polite"></div>
         </section>
       </div>
+      <section class="panel" aria-labelledby="delivery-changes-title">
+        <div class="section-head">
+          <h2 id="delivery-changes-title">Änderungen in Lieferung 2</h2>
+          <button type="button" class="help" data-help="changes" aria-label="Lieferungsänderungen erklären">?</button>
+        </div>
+        <div id="delivery-changes"></div>
+      </section>
       <section class="panel">
         <div class="section-head">
           <h2>Laufverlauf</h2>
@@ -163,6 +171,18 @@
         <p class="muted">Die Anleitung im Projektpaket zeigt, wie du zuerst eine neue SQLite-Datei oder eine leere PostgreSQL-Datenbank wiederherstellst.</p>
         <button type="button" class="button" data-help="restore">Wiederherstellung erklären</button>
       </details>
+    </section>
+    <section id="submission" data-screen class="panel" aria-labelledby="submission-title" hidden>
+      <div class="section-head">
+        <h2 id="submission-title">Technische Nachweise</h2>
+        <button type="button" class="help" data-help="submission" aria-label="Abgabecheck erklären">?</button>
+      </div>
+      <div id="submission-data"></div>
+      <div class="section-details">
+        <h3>GitHub-Abgabe</h3>
+        <p>WEFRA erwartet den Repository-Link mit Zugriff auf Quellcode, README, KI-Protokoll und Commit-Historie. Eine eigene Domain ist optional.</p>
+        <div class="actions compact"><a class="button" href="#runs">Zu den Lieferungen</a></div>
+      </div>
     </section>
     <noscript><p class="notice">Für die interaktive Auswertung ist JavaScript erforderlich. Die Daten stehen auch in der Ergebnis-CSV.</p></noscript>
   </main>

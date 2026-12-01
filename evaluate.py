@@ -14,6 +14,8 @@ from campaign_insights.llm import SENTIMENTS, TOPICS
 from campaign_insights.report import atomic_text
 from main import load_env
 
+EVALUATION_VERSION = 2
+
 def expected_labels(row, number):
     """Validate the reference label, including its actual safety flag."""
     flag = clean(row.get("side_effect_flag")).lower()
@@ -48,25 +50,28 @@ def evaluate(db_path, sample_path):
         run = conn.execute("SELECT id, status FROM runs ORDER BY id DESC LIMIT 1").fetchone()
         origin = conn.execute("SELECT value FROM settings WHERE key='dataset_kind'").fetchone()
         predicted = {r["comment_id"]:dict(r) for r in conn.execute("""
-          SELECT a.*,c.text FROM classifications a JOIN comments c ON c.id=a.comment_id
+          SELECT a.*,c.text,c.language FROM classifications a JOIN comments c ON c.id=a.comment_id
         """)}
     sample = Path(sample_path)
     sample_in_examples = sample.resolve().is_relative_to(Path(__file__).resolve().parent / "examples")
     sample_kind = "synthetic" if sample_in_examples or (origin and origin[0] == "synthetic") else "supplied"
     disagreements, skipped, cases = [], [], {}
     label_totals = {}
+    field_matches = {"topic": 0, "sentiment": 0, "side_effect_flag": 0}
+    language_totals = {}
     tp = fp = fn = tn = 0
     skipped_positive = 0
     labels = read_labels(sample)
     for ident, row, gold in labels:
         pred = predicted.get(ident)
-        reason = None
+        issue = None
         if not pred or pred["status"] not in ("ok","demo"):
-            reason = "No successful prediction"
+            issue = ("prediction_unavailable", "No successful prediction")
         elif "text" in row and clean(row["text"]) != pred["text"]:
-            reason = "Label text differs from the current edited comment"
-        if reason:
-            skipped.append({"comment_id":ident,"reason":reason,"reference_flag":gold["side_effect_flag"]})
+            issue = ("edited_text", "Label text differs from the current edited comment")
+        if issue:
+            skipped.append({"comment_id":ident,"kind":issue[0],"reason":issue[1],
+                            "reference_flag":gold["side_effect_flag"]})
             skipped_positive += int(gold["side_effect_flag"])
             continue
         got = {"topic":pred["topic"],"sentiment":pred["sentiment"],"side_effect_flag":bool(pred["side_effect_flag"])}
@@ -78,12 +83,21 @@ def evaluate(db_path, sample_path):
         fn += int(gold["side_effect_flag"] and not got["side_effect_flag"])
         fp += int(not gold["side_effect_flag"] and got["side_effect_flag"])
         tn += int(not gold["side_effect_flag"] and not got["side_effect_flag"])
+        for field in field_matches:
+            field_matches[field] += int(got[field] == gold[field])
+        language = (pred["language"] or "").lower().replace("_", "-").split("-")[0]
+        bucket = language if language in ("de", "en") else "other" if language else "unknown"
+        totals = language_totals.setdefault(bucket, {"scored": 0, "exact": 0, "missed_safety": 0})
+        totals["scored"] += 1
+        totals["exact"] += int(got == gold)
+        totals["missed_safety"] += int(gold["side_effect_flag"] and not got["side_effect_flag"])
         label_totals.setdefault(gold["topic"],{"scored":0,"topic_correct":0})
         label_totals[gold["topic"]]["scored"] += 1
         label_totals[gold["topic"]]["topic_correct"] += int(got["topic"] == gold["topic"])
     scored, matched = len(cases), sum(case["exact"] for case in cases.values())
     disagreements.sort(key=lambda x:(not (x["expected"]["side_effect_flag"] and not x["predicted"]["side_effect_flag"]),x["comment_id"]))
     return {
+        "evaluation_version": EVALUATION_VERSION,
         "sample_kind":sample_kind,"sample_name":sample.name,"labelled":len(labels),
         "evaluated_run_id":run["id"] if run else None,"evaluated_run_status":run["status"] if run else None,
         "evaluated_at":now(),
@@ -93,6 +107,7 @@ def evaluate(db_path, sample_path):
         "safety_true_negatives":tn,"unscored_positive_references":skipped_positive,
         "safety_recall":tp/(tp+fn) if tp+fn else None,
         "safety_precision":tp/(tp+fp) if tp+fp else None,
+        "field_matches":field_matches,"language_breakdown":language_totals,
         "topic_breakdown":label_totals,"skipped":skipped,"disagreements":disagreements,"cases":cases,
         "note":"An evaluation depends on coverage and reference data. Synthetic development labels cannot establish clinical safety."
     }

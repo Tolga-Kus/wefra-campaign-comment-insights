@@ -50,6 +50,14 @@ PURPOSES = {
     "heartbeat": "Aktualisiert den Zeitstempel des Ordnerwächters auch während einer Analyse.",
     "update_reference": "Vergleicht die Referenzlabels neu, wenn sich der letzte fertige Lauf oder die Referenzdatei ändert.",
     "delivery_order": "Sortiert nummerierte Lieferungen nach ihrer Zahl.",
+    "first_delivery_imported": "Prüft anhand der Datenbank, ob Lieferung 1 schon verarbeitet wurde.",
+    "delivery_evidence": "Findet zwei ordnungsgemäße Läufe und eine Wiederholung ohne neue Analysen.",
+    "check_result_csv": "Vergleicht die fünf Felder der gespeicherten CSV mit dem aktuellen Datenbankstand.",
+    "submission_check": "Prüft Herkunft, Import, Analyse, openFDA und Ergebnisdatei anhand lokaler Nachweise.",
+    "check_submission": "Liest einen gespeicherten Stand für den Abgabecheck im Terminal.",
+    "demo_check": "Verarbeitet beide Beispiele und wiederholt Lieferung 2 in einer temporären Datenbank.",
+    "change_reason": "Unterscheidet neue Kommentare, bearbeiteten Text, geänderten Modellkontext und Modellwechsel.",
+    "delivery_changes": "Verbindet neu gespeicherte Analyseversionen mit dem Lauf der zweiten Lieferung.",
     "report_revision": "Liest Kennungen des jüngsten Laufs und der jüngsten Prüfentscheidung für die Aktualisierung.",
     "create_backup": "Kopiert den Datenbankstand konsistent und veröffentlicht die Sicherung erst nach der Prüfung.",
     "verify_backup": "Prüft Dateigröße, Prüfsumme und Datenbankstruktur eines vorhandenen Wiederherstellungspunkts.",
@@ -235,7 +243,7 @@ def javascript_reference(source):
 
 def code_catalog():
     """Include source, tests, prompts and configuration. Exclude credentials and data files."""
-    paths = [ROOT / file for file in ("main.py", "app.py", "start_demo.py", "evaluate.py", "watch.py", "check_deliveries.py", "backup.py",
+    paths = [ROOT / file for file in ("main.py", "app.py", "start_demo.py", "evaluate.py", "watch.py", "check_deliveries.py", "backup.py", "verify_submission.py",
              "compose.yaml", "Dockerfile", ".github/workflows/checks.yml")]
     for folder in ("campaign_insights", "scripts", "tests"):
         paths.extend(sorted((ROOT / folder).glob("*.py")))
@@ -279,9 +287,11 @@ HELP = {
     "export":help_item("Welche Daten werden exportiert?", "Die Abgabe-CSV enthält die fünf vorgegebenen Felder. Prüfentscheidungen sind als eigene CSV mit Version, Datum und Begründung verfügbar.", "campaign_insights/report.py", "export_results"),
     "bi":help_item("Wie lassen sich die Zahlen weiterverwenden?", "Der BI-Export enthält Kennzahlen je Kampagne und Produkt ohne einzelne Kommentartexte. So kann ein Team sie in ein eigenes Reporting übernehmen.", "campaign_insights/report.py", "csv_campaign_metrics"),
     "code":help_item("Wie lese ich den Code?", "Wähle eine Datei und eine Funktion. Das Fenster zeigt den echten Quelltext und seine Zeilen. Ein Klick auf die Zeilennummer erklärt die Anweisung oder ihre Rolle.", "campaign_insights/explain.py", "code_catalog"),
-    "eval":help_item("Wie wurde die Analyse bewertet?", "Referenzlabels werden mit der Vorhersage verglichen. Verpasste Sicherheitshinweise, Fehlalarme und nicht auswertbare Fälle bleiben sichtbar. Eine kleine Entwicklungsstichprobe misst keine Leistung im Produktiveinsatz.", "evaluate.py", "evaluate"),
+    "eval":help_item("Wie wurde die Analyse bewertet?", "Referenzlabels werden mit der Vorhersage verglichen. Das Ergebnis zeigt Treffer pro Feld und Sprache, verpasste Sicherheitshinweise sowie markierte Referenzfälle ohne aktuellen Vergleich.", "evaluate.py", "evaluate"),
     "automation":help_item("Wie startet die Verarbeitung automatisch?", "Der Ordnerwächter prüft den Eingang regelmäßig und wartet auf alle vier CSV-Dateien mit stabilem Inhalt. Fehlende Dateien und erneute Versuche erscheinen im Status. Für eine fertig verarbeitete Lieferung speichert er einen Beleg und aktualisiert den Vergleich mit den Referenzlabels.", "watch.py", "scan"),
     "docker":help_item("Was startet Docker Compose?", "Compose startet PostgreSQL, die lokale Weboberfläche und den Ordnerwächter. Der Datenbankdienst meldet seine Bereitschaft, bevor die anderen Dienste starten.", "compose.yaml", None),
     "backup":help_item("Was wird gesichert?", "Die Sicherung enthält die Datenbank mit Kommentaren, Modellversionen, Prüfentscheidungen, Laufhistorie und openFDA-Daten. Zu jeder Datei gehören eine Prüfsumme und die Datensatzzahlen.", "campaign_insights/backups.py", "create_backup"),
     "restore":help_item("Wie stelle ich eine Sicherung wieder her?", "Die Projektanleitung zeigt die Wiederherstellung in eine neue SQLite-Datei oder eine leere PostgreSQL-Datenbank. So kannst du den wiederhergestellten Stand öffnen und Vergleiche durchführen.", "campaign_insights/backups.py", "restore_backup"),
+    "changes":help_item("Warum wurde ein Kommentar erneut analysiert?", "Die Liste vergleicht gespeicherte Versionen aus Lieferung 2. Sie zeigt neue Kommentare, Textänderungen, neuen Modellkontext und Modellwechsel. Wiederverwendete Ergebnisse stehen in der Summe.", "campaign_insights/submission.py", "delivery_changes"),
+    "submission":help_item("Was prüft der Abgabecheck?", "Der lokale Check prüft Datenherkunft, die Reihenfolge der Lieferungen, Wiederverwendung, Analyse, openFDA und die gespeicherte Ergebnis-CSV. Vor der Abgabe muss WEFRA Zugriff auf das GitHub-Repository erhalten.", "campaign_insights/submission.py", "submission_check"),
 }

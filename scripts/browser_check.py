@@ -127,6 +127,36 @@ def check_backups(page, live, width):
     expect(page.locator("#code-info")).to_contain_text("create_backup")
     page.keyboard.press("Escape")
 
+def check_submission_and_changes(page, width):
+    """Tie the hand-in result and the changed cases to the rendered data."""
+    page.get_by_role("link", name="Abgabecheck", exact=True).click()
+    expect(page.locator("#submission-data")).to_contain_text("Vorschau mit Beispieldaten")
+    expect(page.locator("#submission-data")).to_contain_text("22 Kommentare in fünf Spalten geprüft")
+    expect(page.locator("#submission-data")).to_contain_text("Abschließender Lauf mit WEFRA-Daten steht aus")
+    expect(page.get_by_role("heading", name="GitHub-Abgabe")).to_be_visible()
+    page.get_by_role("button", name="Abgabecheck erklären").click()
+    page.get_by_role("button", name="Zugehörigen Code zeigen").click()
+    expect(page.locator("#code-info")).to_contain_text("submission_check")
+    page.keyboard.press("Escape")
+    page.get_by_role("link", name="Zu den Lieferungen").click()
+    changes = page.locator("#delivery-changes")
+    expect(changes).to_contain_text("18 frühere Ergebnisse wiederverwendet")
+    expect(changes).to_contain_text("1 × Text geändert")
+    if width == 390:
+        changes.get_by_text("Betroffene Kommentare ansehen").click()
+        changes.locator(".delivery-row").filter(has_text="c001").get_by_role("button", name="Fall öffnen").click()
+        expect(page.get_by_role("heading", name="Kommentar c001")).to_be_visible()
+        page.keyboard.press("Escape")
+        with page.expect_download() as download:
+            page.get_by_role("button", name="Änderungen als CSV").click()
+        rows = list(csv.DictReader(io.StringIO(Path(download.value.path()).read_text(encoding="utf-8"))))
+        assert len(rows) == 4 and any(row["comment_id"] == "c001" and row["change_reason"] == "edited" for row in rows)
+    page.get_by_role("link", name="Modellvergleich", exact=True).click()
+    expect(page.get_by_role("heading", name="Treffer nach Feld")).to_be_visible()
+    expect(page.get_by_role("heading", name="Treffer nach Sprache")).to_be_visible()
+    assert not page.evaluate("document.documentElement.scrollWidth > innerWidth"),width
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report",nargs="?",default=str(ROOT/"output/demo/report.html"))
@@ -152,9 +182,11 @@ def main():
             if width==390:
                 check_review(page)
             check_backups(page,live,width)
+            check_submission_and_changes(page,width)
             assert not errors,errors
             results.append({"width":width,"navigation":"passed","filters":"passed","explanations":"passed",
-                            "workflow":"checked_live" if live else "checked_static", "backups":"passed",
+                            "workflow":"checked_live" if live else "checked_static","backups":"passed",
+                            "submission_and_changes":"passed",
                             "saved_review":"passed" if width==390 else "not exercised",
                             "page_errors":errors})
             page.close()

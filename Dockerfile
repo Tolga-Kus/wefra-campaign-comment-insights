@@ -10,7 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends libpq5 liblz4-1
     && mkdir -p /state /incoming /backups && chown app:app /state /backups
 COPY --from=postgres_tools /usr/lib/postgresql/16/bin/pg_dump /usr/lib/postgresql/16/bin/pg_restore /usr/local/bin/
 RUN pg_dump --version && pg_restore --version
-COPY --chown=app:app main.py app.py watch.py evaluate.py start_demo.py check_deliveries.py backup.py ./
+COPY --chown=app:app main.py app.py watch.py evaluate.py start_demo.py check_deliveries.py backup.py verify_submission.py ./
 COPY --chown=app:app campaign_insights campaign_insights
 COPY --chown=app:app scripts scripts
 COPY --chown=app:app tests tests

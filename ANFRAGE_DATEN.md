@@ -11,5 +11,7 @@ In der E-Mail habe ich die Datei „Case_Brief_GitHub.pdf“ erhalten. Die darin
 
 Könnten Sie mir diese Dateien oder einen Download-Link bitte noch zusenden? Falls sie bereits an anderer Stelle bereitstehen, genügt mir ein kurzer Hinweis.
 
+Könnten Sie mir bitte auch kurz bestätigen, bis wann ich die Ausarbeitung mit den vollständigen Daten einreichen soll?
+
 Vielen Dank und freundliche Grüße
 Tolga Kus

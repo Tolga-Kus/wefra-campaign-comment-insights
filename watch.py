@@ -23,7 +23,7 @@ from campaign_insights.llm import Classifier, ModelError
 from campaign_insights.locks import BusyPipelineError, pipeline_lock
 from campaign_insights.pipeline import PipelineError, run
 from campaign_insights.report import FINISHED_RUNS, atomic_text, read_json_object, render_report, report_revision
-from evaluate import evaluate
+from evaluate import EVALUATION_VERSION, evaluate
 from main import load_env
 
 
@@ -104,6 +104,12 @@ def delivery_order(folder):
     return (number is None, int(number[1]) if number else 0, folder.name.casefold(), folder.name)
 
 
+def first_delivery_imported(conn):
+    """Check the WEFRA baseline even when its folder has left the inbox."""
+    return conn.execute("""SELECT 1 FROM runs WHERE LOWER(delivery) = 'delivery_1'
+        AND status IN ('complete','demo','offline','incomplete') LIMIT 1""").fetchone() is not None
+
+
 def update_reference(args, db_target):
     """Re-evaluate after a changed label file or a completed analysis revision."""
     sample = args.inbox / "labelled_sample.csv"
@@ -117,7 +123,8 @@ def update_reference(args, db_target):
         if revision["status"] not in FINISHED_RUNS:
             return {"status": "waiting", "name": sample.name}
         cached = read_json_object(path)
-        if not cached or (cached.get("evaluated_run_id"), cached.get("evaluated_run_status"), cached.get("label_sha256")) != (
+        if not cached or cached.get("evaluation_version") != EVALUATION_VERSION or (
+                cached.get("evaluated_run_id"), cached.get("evaluated_run_status"), cached.get("label_sha256")) != (
                 revision["run_id"], revision["status"], checksum):
             cached = evaluate(db_target, sample)
             if cached["evaluated_run_id"] != revision["run_id"] or cached["evaluated_run_status"] != revision["status"]:
@@ -219,6 +226,10 @@ def scan(args, classifier, db_target, previous, retry, state):
         imported = False
         try:
             with closing(connect(db_target)) as conn:
+                if folder.name.casefold() == "delivery_2" and not first_delivery_imported(conn):
+                    delivery.update(status="waiting_previous", previous_delivery="delivery_1")
+                    earlier_unready = "delivery_1"
+                    continue
                 if completed(conn,key,fingerprint,config):
                     delivery.update(status="complete")
                     continue
