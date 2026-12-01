@@ -10,6 +10,8 @@
 | Input ordering | A complete delivery 2 waited with no import when delivery 1 was absent. After delivery 1 appeared, both were processed in order. Removing the already processed first folder preserved the stored completion state. |
 | Label comparison | The updated comparison exposes counts by field and comment language. A deliberate missed safety flag in the test data was prioritised, and the edited reference comment remained separately unscored. |
 | Load and reuse | The 3,100-comment fixture passed. The repeat reused 3,100 classifications and made zero new analyses in demo mode. |
+| Docker Compose and PostgreSQL | PostgreSQL 16.16 ran the shared dashboard and watcher. The saved export and hand-in command both found 22 comments with matching output. The recovery test restored 22 comments, one review and two delivery receipts to a fresh database. |
+| Browser | Chromium passed at 1,440, 390 and 320 pixels against Compose and as a standalone report. The tests covered the hand-in proof, model comparison, case navigation, the change CSV download, review saves and backup controls. |
 
 The hand-in check runs on saved data and reports examples as examples. The original-run and repository access requirements remain pending.
 
