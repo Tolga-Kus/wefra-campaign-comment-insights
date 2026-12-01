@@ -5,6 +5,7 @@ import re
 import urllib.parse
 from pathlib import Path
 from .http import request_json
+from .db import classification_input
 from .ingest import digest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -66,9 +67,7 @@ class Classifier:
 
     def input_data(self, row: dict) -> dict:
         # Campaign renames and ingestion timestamps do not change semantic model input.
-        return {"comment":row["text"],"language":row.get("language",""),
-                "product":row.get("product_name") or "Unknown (unresolved source relation)",
-                "active_ingredient":row.get("active_ingredient") or "Unknown"}
+        return classification_input(row)
 
     def input_hash(self,row: dict) -> str:
         return digest(self.input_data(row))

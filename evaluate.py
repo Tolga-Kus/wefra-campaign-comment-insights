@@ -9,12 +9,10 @@ import sqlite3
 
 from campaign_insights.db import connect, is_postgres
 from campaign_insights.fda import now
-from campaign_insights.ingest import clean, read_csv
+from campaign_insights.ingest import clean, read_csv, timestamp
 from campaign_insights.llm import SENTIMENTS, TOPICS
-from campaign_insights.report import atomic_text
+from campaign_insights.report import EVALUATION_VERSION, atomic_text
 from main import load_env
-
-EVALUATION_VERSION = 2
 
 def expected_labels(row, number):
     """Validate the reference label, including its actual safety flag."""
@@ -41,6 +39,22 @@ def read_labels(sample_path):
         labels.append((ident, row, expected_labels(row, number)))
     return labels
 
+
+def version_issue(reference, prediction, edited):
+    """Compare only labels that can be tied to the active text version."""
+    reference_text = clean(reference.get("text"))
+    reference_date = clean(reference.get("edited_at"))
+    if reference_text and reference_text != prediction["text"]:
+        return "edited_text", "Label text differs from the current edited comment"
+    if reference_date:
+        parsed_date = timestamp(reference_date)
+        if not parsed_date or parsed_date != prediction["edited_at"]:
+            return "edited_revision", "Label does not identify the current edit timestamp"
+    elif not reference_text and edited:
+        return "unverified_revision", "Edited comment has no reference text or edit timestamp"
+    return None
+
+
 def evaluate(db_path, sample_path):
     """Score only comparable predictions and account for each skipped reference row."""
     if not is_postgres(db_path) and not Path(db_path).is_file():
@@ -50,7 +64,11 @@ def evaluate(db_path, sample_path):
         run = conn.execute("SELECT id, status FROM runs ORDER BY id DESC LIMIT 1").fetchone()
         origin = conn.execute("SELECT value FROM settings WHERE key='dataset_kind'").fetchone()
         predicted = {r["comment_id"]:dict(r) for r in conn.execute("""
-          SELECT a.*,c.text,c.language FROM classifications a JOIN comments c ON c.id=a.comment_id
+          SELECT a.*,c.text,c.language,c.edited_at FROM classifications a JOIN comments c ON c.id=a.comment_id
+        """)}
+        changed_text = {row[0] for row in conn.execute("""
+          SELECT comment_id FROM classification_versions GROUP BY comment_id
+          HAVING COUNT(DISTINCT text_snapshot)>1
         """)}
     sample = Path(sample_path)
     sample_in_examples = sample.resolve().is_relative_to(Path(__file__).resolve().parent / "examples")
@@ -64,11 +82,10 @@ def evaluate(db_path, sample_path):
     labels = read_labels(sample)
     for ident, row, gold in labels:
         pred = predicted.get(ident)
-        issue = None
         if not pred or pred["status"] not in ("ok","demo"):
             issue = ("prediction_unavailable", "No successful prediction")
-        elif "text" in row and clean(row["text"]) != pred["text"]:
-            issue = ("edited_text", "Label text differs from the current edited comment")
+        else:
+            issue = version_issue(row, pred, bool(pred["edited_at"]) or ident in changed_text)
         if issue:
             skipped.append({"comment_id":ident,"kind":issue[0],"reason":issue[1],
                             "reference_flag":gold["side_effect_flag"]})

@@ -14,6 +14,7 @@ from .reviews import review_state, version_history
 
 ROOT = Path(__file__).resolve().parents[1]
 FINISHED_RUNS = frozenset(("complete", "demo", "offline"))
+EVALUATION_VERSION = 3
 
 COLUMNS=("comment_id","topic","sentiment","side_effect_flag","reason")
 REVIEW_COLUMNS=("event_id","comment_id","version_id","decision","note","reviewer","created_at")
@@ -49,7 +50,8 @@ def active_evaluation(output, run_id, run_status):
         if not result or "scored" not in result:
             continue
         current = (run_status in FINISHED_RUNS and result.get("evaluated_run_id") == run_id
-                   and result.get("evaluated_run_status") == run_status)
+                   and result.get("evaluated_run_status") == run_status
+                   and result.get("evaluation_version") == EVALUATION_VERSION)
         results.append({**result, "current_run": current, "evaluation_mode": mode})
     if not results:
         return None

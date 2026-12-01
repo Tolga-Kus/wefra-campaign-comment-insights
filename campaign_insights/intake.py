@@ -3,16 +3,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-import re
 import stat
 from zipfile import BadZipFile, ZipFile
 from zlib import error as ZipDecodeError
 
-from .ingest import TABLES, DataError
+from .ingest import TABLES, DataError, NUMBERED_DELIVERY
 
 CSV_FILES = tuple(f"{name}.csv" for name in TABLES)
 LABELS = "labelled_sample.csv"
-NUMBERED = re.compile(r"delivery_[0-9]{1,18}")
 ZIP_BYTES = 64 * 1024 * 1024
 ZIP_MEMBERS = 1000
 
@@ -50,7 +48,7 @@ def archive_member(name, default_delivery):
     if file_name not in (*CSV_FILES, ".synthetic"):
         return None
     delivery = next((part.casefold() for part in reversed(relative.parts[:-1])
-                     if NUMBERED.fullmatch(part.casefold())), default_delivery)
+                     if NUMBERED_DELIVERY.fullmatch(part)), default_delivery)
     return (delivery, file_name) if delivery else None
 
 
@@ -59,7 +57,7 @@ def read_archive(path):
     if path.stat().st_size > ZIP_BYTES:
         raise ArchiveInputError("Das ZIP darf höchstens 64 MiB groß sein.")
     stem = path.stem.casefold()
-    default_delivery = stem if NUMBERED.fullmatch(stem) else None
+    default_delivery = stem if NUMBERED_DELIVERY.fullmatch(stem) else None
     selections = {}
     with ZipFile(path) as archive:
         members = archive.infolist()

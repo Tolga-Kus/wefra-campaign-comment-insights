@@ -1,5 +1,18 @@
 # Verification record
 
+## V2.7 | Assessment acceptance fixes
+
+| Check | Observed result |
+| --- | --- |
+| Interruption after context change | The synthetic case c011 became pending and open when the missing post was supplied. It stayed open after a simulated interruption, and the previous decision remained in history. A successful retry produced the next version. |
+| Old numbered delivery | Replaying delivery 1 after a product rename in delivery 2 retained the new name and reused all 22 results. The same check passed with the provenance table missing initially, as in older SQLite databases. |
+| Reviewer start | The demo launcher wrote the report, reference comparison and the proof of a replay with 22 reused results. Starting it again retained the same replay run. |
+| Final CSV | The supplied-data acceptance simulation wrote the verified five-field CSV byte for byte. The example database, a missing replay and a modified working CSV were blocked. |
+| Label versions | An edited reference without text or date was unscored. An incorrect date was unscored and a current date with a different time-zone offset matched. |
+| Regression suite and scale | 69 tests passed. The 3,100-comment demo replay reused every classification with zero new analyses. |
+
+These are synthetic checks. The final original-data run and new full-browser and Docker Compose passes remain to be verified on an environment with the required data and runtimes.
+
 ## V2.6 | Replay rehearsal and hand-in proof
 
 | Check | Observed result |

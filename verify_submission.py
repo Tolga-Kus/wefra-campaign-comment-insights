@@ -12,14 +12,14 @@ from campaign_insights.db import is_postgres
 from campaign_insights.llm import Classifier
 from campaign_insights.pipeline import run
 from campaign_insights.postgres import connect_postgres
-from campaign_insights.report import active_evaluation, report_data
+from campaign_insights.report import active_evaluation, atomic_text, csv_classifications, report_data
 from campaign_insights.submission import submission_check
 from main import load_env
 
 ROOT = Path(__file__).resolve().parent
 
 
-def check_submission(target, output):
+def check_submission(target, output, *, export=None):
     """Check saved results without invoking either external service."""
     postgres = is_postgres(target)
     db = connect_postgres(str(target)) if postgres else read_sqlite(target)
@@ -28,7 +28,14 @@ def check_submission(target, output):
         data = report_data(conn)
         summary = data["summary"]
         labels = active_evaluation(output, summary.get("run_id"), summary.get("status"))
-        return submission_check(conn, data, output, labels)
+        result = submission_check(conn, data, output, labels)
+        if export is not None:
+            written = result["status"] == "ready"
+            if written:
+                # Export exactly the snapshot that passed the gate.
+                atomic_text(Path(export), csv_classifications(data["rows"]))
+            result["hand_in_csv"] = {"status": "written" if written else "blocked", "path": str(export)}
+        return result
 
 
 def demo_check():
@@ -61,17 +68,20 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--demo", action="store_true", help="Run the included samples in a new temporary database.")
     parser.add_argument("--output", type=Path, default=Path("output"))
+    parser.add_argument("--export", type=Path, help="Write the final CSV only after the supplied-data check passes.")
     sources = parser.add_mutually_exclusive_group()
     sources.add_argument("--db", type=Path)
     sources.add_argument("--database-url")
     args = parser.parse_args(argv)
     if args.demo:
+        if args.export is not None:
+            parser.error("--export requires a verified supplied-data run")
         result = demo_check()
         passed = result["demo_verification"] == "passed"
     else:
         target = args.database_url or args.db or os.getenv("DATABASE_URL") or args.output / "insights.sqlite"
         try:
-            result = check_submission(target, args.output)
+            result = check_submission(target, args.output, export=args.export)
         except (OSError, sqlite3.DatabaseError, RuntimeError) as exc:
             result = {"status": "pending", "error": str(exc)}
         passed = result["status"] == "ready"

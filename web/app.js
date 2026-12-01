@@ -636,7 +636,9 @@ function renderEvaluation() {
     details.append(issue);
   }
   const skipReasons = {prediction_unavailable:"Erfolgreiche Analyse fehlt",
-    edited_text:"Die Referenz gehört zum früheren Kommentartext"};
+    edited_text:"Die Referenz gehört zu einer anderen Textfassung",
+    edited_revision:"Das Änderungsdatum der Referenz passt nicht zur aktuellen Fassung",
+    unverified_revision:"Für den bearbeiteten Kommentar fehlt eine eindeutige Referenzfassung"};
   for (const item of skipped) {
     const issue = element("div",item.comment_id+" · "+(skipReasons[item.kind] || item.reason),"issue muted");
     if (item.reference_flag) issue.append(element("p","Als möglicher Sicherheitshinweis markiert","note"));

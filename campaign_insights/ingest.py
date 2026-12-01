@@ -4,11 +4,15 @@ import csv
 import hashlib
 import io
 import json
+import re
 import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .db import classification_input, comment_rows
+
 TABLES = ("products", "campaigns", "posts", "comments")
+NUMBERED_DELIVERY = re.compile(r"delivery_([0-9]{1,18})", re.IGNORECASE)
 ALIASES = {
  "products": {"id": ("id","product_id"), "name": ("name","product_name","product"),
               "active_ingredient": ("active_ingredient","ingredient","substance","substance_name","active_substance")},
@@ -41,6 +45,44 @@ def timestamp(value: str | None) -> str | None:
 
 def digest(value) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",",":")).encode()).hexdigest()
+
+
+def delivery_number(name: str) -> int | None:
+    match = NUMBERED_DELIVERY.fullmatch(name)
+    return int(match[1]) if match else None
+
+
+def previous_import_order(conn, run_id):
+    """Protect legacy records whose last individual delivery was never stored."""
+    deliveries = conn.execute("""SELECT r.delivery FROM runs r WHERE r.id < ?
+        AND (r.status IN ('complete','demo','offline','incomplete') OR EXISTS (
+          SELECT 1 FROM run_events e WHERE e.run_id=r.id AND e.step='csv_import' AND e.status='ok'
+        ))""", (run_id,))
+    numbers = (delivery_number(row[0]) for row in deliveries)
+    return max((number for number in numbers if number is not None), default=None)
+
+
+def stale_reason(existing, incoming, prior_order, order):
+    old_ts, new_ts = existing["source_timestamp"], incoming["source_timestamp"]
+    if old_ts and (not new_ts or new_ts < old_ts):
+        return "Older/unversioned changed record ignored; newer stored timestamp retained"
+    newer_timestamp = old_ts and new_ts and new_ts > old_ts
+    if order is not None and prior_order is not None and order < prior_order and not newer_timestamp:
+        return "Earlier delivery cannot replace a record from a later delivery without a provably newer timestamp"
+    return None
+
+
+def invalidate_changed_inputs(conn):
+    """Remove obsolete current results in the import transaction and keep their history."""
+    cached = {row["comment_id"]: row["input_hash"] for row in conn.execute(
+        "SELECT comment_id,input_hash FROM classifications"
+    )}
+    if not cached:
+        return
+    for row in comment_rows(conn):
+        ident = row["id"]
+        if ident in cached and cached[ident] != digest(classification_input(row)):
+            conn.execute("DELETE FROM classifications WHERE comment_id=?", (ident,))
 
 def issue(conn, run_id, entity, number, ident, kind, detail):
     conn.execute("INSERT INTO data_issues(run_id,entity,row_number,record_id,issue,detail) VALUES(?,?,?,?,?,?)",
@@ -152,10 +194,14 @@ def ingest(conn, folder: str | Path, run_id: int) -> dict:
                 raise DataError(f"{table}.csv missing column for {field}; supported: {ALIASES[table][field]}")
     stats = {"inserted":0,"updated":0,"unchanged":0,"stale_ignored":0,"rejected_rows":0,
              "input_sha256":digest(file_hashes)}
-    previous_comment_inputs = {}
+    order = delivery_number(folder.name)
     with conn:
+        legacy_order = previous_import_order(conn, run_id) if order is not None else None
         for table in TABLES:
             seen = set()
+            orders = {item["record_id"]:item["delivery_number"] for item in conn.execute(
+                "SELECT record_id,delivery_number FROM record_delivery_order WHERE entity=?", (table,)
+            )} if order is not None else {}
             for number, raw in deliveries[table]:
                 try:
                     row, problems = normalise(table, raw)
@@ -170,38 +216,38 @@ def ingest(conn, folder: str | Path, run_id: int) -> dict:
                 for kind,detail in problems:
                     issue(conn,run_id,table,number,ident,kind,detail)
                 existing = conn.execute(f"SELECT * FROM {table} WHERE id=?",(ident,)).fetchone()
-                if existing:
-                    old_ts,new_ts = existing["source_timestamp"],row["source_timestamp"]
-                    # Date ordering is semantic, not lexical (+00:00 is normalised above).
-                    if old_ts and (not new_ts or new_ts < old_ts) and row["record_hash"] != existing["record_hash"]:
+                unchanged = existing is not None and row["record_hash"] == existing["record_hash"]
+                prior_order = orders.get(ident, legacy_order if existing else None)
+                if existing and not unchanged:
+                    reason = stale_reason(existing, row, prior_order, order)
+                    if reason:
                         stats["stale_ignored"] += 1
-                        issue(conn,run_id,table,number,ident,"stale_record","Older/unversioned changed record ignored; newer stored version retained")
+                        issue(conn,run_id,table,number,ident,"stale_record",reason)
                         continue
-                    if row["record_hash"] == existing["record_hash"]:
-                        # A later source timestamp still matters for future stale-update protection.
-                        if new_ts and (not old_ts or new_ts > old_ts):
-                            conn.execute(f"UPDATE {table} SET source_timestamp=?,raw_json=? WHERE id=?", (new_ts,row["raw_json"],ident))
-                        stats["unchanged"] += 1
-                        continue
-                    if table=="comments" and (existing["text"] != row["text"] or existing["language"] != row["language"]):
-                        previous_comment_inputs.setdefault(ident, (existing["text"], existing["language"]))
-                    stats["updated"] += 1
-                else:
-                    stats["inserted"] += 1
+                if order is not None:
+                    highest = order if prior_order is None else max(order, prior_order)
+                    if orders.get(ident) != highest:
+                        conn.execute("""INSERT INTO record_delivery_order(entity,record_id,delivery_number)
+                            VALUES (?,?,?) ON CONFLICT(entity,record_id) DO UPDATE
+                            SET delivery_number=excluded.delivery_number""", (table, ident, highest))
+                        orders[ident] = highest
+                if unchanged:
+                    old_ts, new_ts = existing["source_timestamp"], row["source_timestamp"]
+                    if new_ts and (not old_ts or new_ts > old_ts):
+                        conn.execute(f"UPDATE {table} SET source_timestamp=?,raw_json=? WHERE id=?", (new_ts,row["raw_json"],ident))
+                    stats["unchanged"] += 1
+                    continue
+                stats["updated" if existing else "inserted"] += 1
                 columns = list(row)
                 updates = ",".join(f"{c}=excluded.{c}" for c in columns if c!="id")
                 conn.execute(f"INSERT INTO {table}({','.join(columns)}) VALUES({','.join('?' for _ in columns)}) ON CONFLICT(id) DO UPDATE SET {updates}",tuple(row.values()))
-        # A duplicate may temporarily change a comment before restoring its original content.
-        # Invalidate only when the final text or language actually differs after the import.
-        for ident, (text, language) in previous_comment_inputs.items():
-            conn.execute("""DELETE FROM classifications WHERE comment_id=? AND EXISTS (
-                SELECT 1 FROM comments WHERE id=? AND (text<>? OR language<>?))""",
-                (ident, ident, text, language))
         # Keep original foreign IDs even when a parent is absent; relink on later deliveries.
         for table,foreign,parent in (("campaigns","product","products"),("posts","campaign","campaigns"),("comments","post","posts")):
             conn.execute(f"UPDATE {table} SET {foreign}_id=(SELECT id FROM {parent} WHERE id={table}.source_{foreign}_id)")
             for row in conn.execute(f"SELECT id,source_{foreign}_id FROM {table} WHERE {foreign}_id IS NULL"):
                 issue(conn,run_id,table,None,row["id"],"unresolved_parent",f"Missing {parent} ID {row[f'source_{foreign}_id']!r}; preserved record and original ID, never invented parent")
+        # Compare the final joined state after all duplicates and relationship repairs.
+        invalidate_changed_inputs(conn)
     stats["unresolved_comments"] = conn.execute("""SELECT COUNT(*) FROM comments c
       LEFT JOIN posts p ON p.id=c.post_id LEFT JOIN campaigns ca ON ca.id=p.campaign_id
       LEFT JOIN products pr ON pr.id=ca.product_id WHERE pr.id IS NULL""").fetchone()[0]

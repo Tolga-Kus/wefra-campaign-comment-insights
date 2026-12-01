@@ -91,7 +91,7 @@ Eine ehrliche Antwort auf eine unbekannte Detailfrage lautet beispielsweise: „
 
 ## Die Oberfläche ausprobieren
 
-Öffne `output/report.html` und klicke in der Übersicht auf „Prüfliste öffnen“. Unter „Lieferungen“ zeigt die Seite den Stand des Ordnerwächters und die Laufhistorie. Die Fragezeichen öffnen Erklärungen. „Zugehörigen Code zeigen“ springt an die passende Stelle. In „Code verstehen“ kannst du nach Dateinamen und Funktionen suchen. Wähle eine Zeilennummer, um eine Erklärung zu sehen.
+Starte `python3 start_demo.py` und klicke in der Übersicht auf „Prüfliste öffnen“. Aus dem ZIP kannst du auch `output/preview/report.html` direkt öffnen. Unter „Lieferungen“ stehen der Stand des Ordnerwächters und die Laufhistorie. Die Fragezeichen öffnen Erklärungen. „Zugehörigen Code zeigen“ springt an die passende Stelle. In „Code verstehen“ kannst du nach Dateinamen und Funktionen suchen. Wähle eine Zeilennummer, um eine Erklärung zu sehen.
 
 Nutze in der Prüfliste den **Prüfgrund**, um Sicherheitshinweise, offene Analysen und fehlende Zuordnungen einzeln zu sehen. Nach dem Speichern kannst du direkt zum nächsten offenen Fall aus derselben Auswahl gehen.
 
@@ -114,7 +114,7 @@ Unter **Sicherungen** siehst du, wie viele Kommentare und Prüfentscheidungen de
 
 1. Öffne **Übersicht → Änderungen ansehen → c001**. Zeige den Wechsel von „Hilft mir beim Einschlafen“ zu „Jetzt habe ich nach der Einnahme Herzrasen“. Das erklärt, warum eine neue Analyse und eine menschliche Prüfung folgen.
 2. Öffne `c011` in derselben Liste. In Lieferung 1 fehlte sein Post. Der Kommentar blieb in der Prüfliste. Lieferung 2 lieferte den Post nach und änderte so den Kontext, den die KI sah. Frühere Prüfeinträge gehören zur alten Analyseversion.
-3. Öffne **Abgabecheck**. In der Demo wurden bei Lieferung 2 vier Kommentare neu analysiert und 18 Ergebnisse wiederverwendet. Bei identischen Dateien und derselben Modellkonfiguration wurden alle 22 Ergebnisse wiederverwendet. Zeige anschließend die fünf Felder in `output/classified_comments.csv`.
+3. Öffne **Abgabecheck**. In der Demo wurden bei Lieferung 2 vier Kommentare neu analysiert und 18 Ergebnisse wiederverwendet. Bei identischen Dateien und derselben Modellkonfiguration wurden alle 22 Ergebnisse wiederverwendet. Zeige anschließend die fünf Felder mit „CSV herunterladen“. Im Terminal-Demoordner liegt die Datei unter `output/demo/classified_comments.csv`.
 
 Für eine Nachfrage zur KI öffne **Modellvergleich**. Der gespeicherte lokale Modelltest stimmte in 14 von 19 bewertbaren, selbst erstellten Beispielen exakt mit den Referenzlabels überein. Das Label für die ältere Fassung von `c001` wurde getrennt ausgewiesen. Für eine Bewertung mit WEFRA-Referenzen brauchen wir deren Stichprobe.
 

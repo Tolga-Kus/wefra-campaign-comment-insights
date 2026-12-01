@@ -104,6 +104,13 @@ CREATE TABLE IF NOT EXISTS delivery_receipts (
 );
 """
 
+DELIVERY_ORDER_SCHEMA = """
+CREATE TABLE IF NOT EXISTS record_delivery_order (
+ entity TEXT NOT NULL, record_id TEXT NOT NULL, delivery_number BIGINT NOT NULL,
+ PRIMARY KEY(entity,record_id)
+);
+"""
+
 def migrate(conn: sqlite3.Connection) -> None:
     """Atomically upgrade a V1 database; existing results become the first snapshots."""
     if conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION:
@@ -153,7 +160,7 @@ def connect(path: str | Path):
     try:
         conn.executescript(SCHEMA)
         migrate(conn)
-        conn.executescript(RECEIPT_SCHEMA)
+        conn.executescript(RECEIPT_SCHEMA + DELIVERY_ORDER_SCHEMA)
         conn.commit()
     except BaseException:
         conn.close()
@@ -171,3 +178,13 @@ def comment_rows(conn: sqlite3.Connection) -> list[dict]:
       LEFT JOIN products pr ON pr.id = ca.product_id
       ORDER BY c.id
     """)]
+
+
+def classification_input(row: dict) -> dict:
+    """The same semantic inputs determine requests, cache reuse and stale reviews."""
+    return {
+        "comment": row["text"],
+        "language": row.get("language", ""),
+        "product": row.get("product_name") or "Unknown (unresolved source relation)",
+        "active_ingredient": row.get("active_ingredient") or "Unknown",
+    }

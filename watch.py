@@ -7,7 +7,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import signal
 import sqlite3
 import sys
@@ -18,7 +17,7 @@ import time
 from campaign_insights.backups import BackupError, FILES, create_backup
 from campaign_insights.db import connect
 from campaign_insights.fda import now
-from campaign_insights.ingest import DataError, digest
+from campaign_insights.ingest import DataError, delivery_number, digest
 from campaign_insights.intake import ArchiveInputError, LABELS, inspect_archives, reference_input, resolve_delivery
 from campaign_insights.llm import Classifier, ModelError
 from campaign_insights.locks import BusyPipelineError, pipeline_lock
@@ -94,8 +93,8 @@ def save_receipt(conn, source_key, fingerprint, config):
 
 def delivery_order(folder):
     """Place numbered deliveries in numeric order and named folders after them."""
-    number = re.fullmatch(r"delivery_(\d{1,18})", folder.name, flags=re.IGNORECASE)
-    return (number is None, int(number[1]) if number else 0, folder.name.casefold(), folder.name)
+    number = delivery_number(folder.name)
+    return (number is None, number or 0, folder.name.casefold(), folder.name)
 
 
 def first_delivery_imported(conn):

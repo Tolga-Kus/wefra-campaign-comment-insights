@@ -12,7 +12,7 @@ Requires Python 3.11+ with SQLite 3.35+ for the local profile. Git is used for v
 python3 start_demo.py
 ```
 
-The command starts the folder watcher and opens http://127.0.0.1:8000. The watcher processes the two synthetic deliveries with deterministic rules and compares the results with the included synthetic labels. The dashboard updates when the run finishes. Stop with Ctrl+C.
+The command imports both labelled example deliveries, records an unchanged replay and opens http://127.0.0.1:8000. The demo uses deterministic rules and the included labels. The watcher stays active. Stop with Ctrl+C. To create the static demo without starting the server or a browser, use `python3 start_demo.py --prepare-only` and open `output/demo/report.html`.
 
 Manual import and server, for inspecting individual steps:
 
@@ -22,7 +22,7 @@ python3 main.py examples/delivery_2 --provider demo --fda offline --output outpu
 python3 app.py --output output/demo --inbox examples
 ```
 
-The packaged HTML also opens as a standalone file. It embeds the data and source reference. Review decisions in this preview are stored in the browser and can be downloaded as a CSV. The local server stores them in the database.
+If you downloaded the release ZIP, you can also open `output/preview/report.html` directly. It embeds the synthetic data and source reference and is already available in the ZIP. Review decisions in this preview are stored in the browser. The local server stores its decisions in the database.
 
 The workspace opens on an overview with links to the review queue, comments, deliveries, the reference comparison, and recovery points. Searches and product filters carry over between the overview and comment views. In the queue, the review-reason filter shows marked signals, pending analyses, missing data or reopened cases. After saving a decision, the next matching open case is available from the confirmation. The local server connects CSV preflight to the configured inbox and serves the current CSV exports.
 
@@ -112,8 +112,8 @@ These observations describe the supplied **synthetic fixtures**, not missing emp
 | Problem | Decision and reason |
 | --- | --- |
 | BOM, surrounding spaces, null characters, Unicode variants | Strip only outer whitespace/BOM/nulls; normalise NFC and CRLF. Preserve internal whitespace and the meaning of comment text. |
-| Same primary ID more than once | UPSERT by ID. A newer valid source timestamp wins. Without usable timestamps, last row wins deterministically. Log duplicates. |
-| An old delivery arrives again | Never overwrite a newer stored timestamp with an older or unversioned changed record. Log stale records. |
+| Same primary ID more than once in one delivery | UPSERT by ID. A newer valid source timestamp wins. Without usable timestamps, the last row in that delivery wins. Log duplicates. |
+| An old delivery arrives again | For numbered deliveries, record the highest delivery seen per ID. An earlier delivery cannot overwrite a later record without a provably newer timestamp. Preserve new IDs and log rejected updates. Older databases use the latest known import as a conservative fallback until individual delivery order is recorded. |
 | Missing timestamp | Keep it NULL. Record invalid supplied timestamps; never invent an edit date. Naive valid timestamps are interpreted as UTC and documented here. |
 | Missing parent post/campaign/product | Keep the child record and original relation ID. Store a nullable resolved FK; show it in human review. Resolve automatically if a later delivery supplies the parent. |
 | Missing comment ID | Preserve and classify it under an explicitly technical quarantine:<hash> ID. Always show it in human review. The same normalised row deduplicates; an edited row without a source ID cannot be reliably linked and needs human reconciliation. |
@@ -148,6 +148,7 @@ If the model is unavailable or returns invalid output, the result is explicitly 
 - A separate configuration hash covers provider, endpoint, model, prompt and safety-rule version.
 - Unchanged input and configuration with a successful stored result: zero new LLM call.
 - New or changed comment/semantic context: classify again. Changes only to unrelated metadata do not spend a model call.
+- If an import changes the model input, its old current analysis expires in the same transaction. The new state is pending, including if inference stops. Previous analyses and human decisions remain available in the history.
 - The import records a fingerprint of the four CSV files as read. The hand-in check uses it and the model configuration fingerprint to distinguish an identical replay from a changed file that happens to require no new analysis. History from before this check can still document past imports.
 - Changing the model or prompt deliberately invalidates previous classifications; this prevents mixed, unexplained results.
 - Each classification commits separately so an interrupted run can resume. An OS lock on SQLite or a session advisory lock on PostgreSQL prevents overlapping ingestion and analysis for the same database. CSV and HTML outputs are replaced atomically.
@@ -200,7 +201,7 @@ The suite exercises real SQLite ingestion, repeated/out-of-order deliveries, new
 python3 evaluate.py data/labelled_sample.csv --db output/original/insights.sqlite --output output/original/evaluation.json
 ```
 
-The sample needs comment_id (or id), topic, sentiment and side_effect_flag. A text column, if present, detects labels invalidated by a later edit. The report includes coverage, exact agreement, recall, precision, false alarms, missed safety cases and skipped labels. Passing --compare-db BASELINE.sqlite compares the same inputs and labels across models. The included sample consists of synthetic development labels.
+The sample needs comment_id (or id), topic, sentiment and side_effect_flag. An edited comment is compared only when the sample supplies matching text or an exact `edited_at` timestamp. An ambiguous reference is counted as unscored. The report includes coverage, exact agreement, recall, precision, false alarms, missed safety cases and skipped labels. Passing --compare-db BASELINE.sqlite compares the same inputs and labels across models. The included sample consists of synthetic development labels.
 
 The dashboard also shows agreement for topic, sentiment and the safety flag separately, plus exact agreement by recorded comment language. A missed safety case opens the disagreement list automatically. Each disagreement links to the saved case and shows the model's reason. Skipped reference cases with a safety label are counted separately from misses on comparable cases.
 
@@ -298,7 +299,7 @@ The run log records import, classification, openFDA and export timings. It also 
 
 ## Git and handover
 
-Development was committed incrementally from the first schema through implementation, regression fixes and documentation. AI_LOG.md discloses assistance and actual corrections. The release ZIP includes the Git working repository and a portable Git bundle containing the complete commit history. It also contains output/ with a labelled synthetic-data report, CSV, SQLite snapshot and run summary, so python3 app.py can display the verified example immediately. Original-data processing should use --output output/original.
+Development was committed incrementally from the first schema through implementation, regression fixes and documentation. AI_LOG.md discloses assistance and actual corrections. The release ZIP includes the Git working repository and a portable Git bundle containing the complete commit history. Its labelled synthetic report, CSV, SQLite snapshot and run summary are under `output/preview/`. Original-data processing uses `output/original/`.
 
 The requested reviewer entry point is the GitHub repository. A domain or shared server is optional. Before preparing the repository link, use the same local Python command once per delivery, keep both runs in the same database and repeat delivery 2 with the same model and options:
 
@@ -307,10 +308,10 @@ python3 check_deliveries.py data
 python3 main.py data/delivery_1 --output output/original
 python3 main.py data/delivery_2 --output output/original
 python3 main.py data/delivery_2 --output output/original
-python3 verify_submission.py --output output/original
+python3 verify_submission.py --output output/original --export output/classified_comments.csv
 ```
 
-The last command checks the saved analysis, openFDA lookups, ordered imports, a replay with the same four CSVs and model configuration, and the exact saved CSV. It returns 2 if the technical evidence is incomplete. If supplied, use the optional labels command from Bonus A. **Abgabecheck** shows the same local evidence, including which data was used. GitHub access needs to be checked with the intended reviewer separately. The `output/` directory is ignored by Git. Confirm how the intended reviewer will obtain the final five-column `classified_comments.csv` before hand-in.
+The last command checks the saved analysis, openFDA lookups, ordered imports, a replay with the same four CSVs and model configuration, and the exact saved CSV. Only a passing run on supplied data writes the verified CSV to `output/classified_comments.csv`. Incomplete or demo runs exit 2 with the export blocked. If supplied, use the optional labels command from Bonus A. **Abgabecheck** shows the same local evidence, including which data was used. The output directory is ignored by Git. Confirm reviewer access to the repository and arrange an authorised way to deliver the final CSV.
 
 To recover that history from the package:
 

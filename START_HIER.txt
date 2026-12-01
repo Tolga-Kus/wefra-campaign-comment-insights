@@ -1,31 +1,28 @@
-Campaign Comment Insights – Version 2.6
+Campaign Comment Insights – Version 2.7
 
-1. Öffne output/report.html im Browser.
-2. Wähle auf der Übersicht „Nächsten Fall prüfen“. Kommentar, Markierung und Prüfhistorie sind im selben Fenster.
-3. Wähle „Änderungen ansehen“. Öffne c001, um die beiden gespeicherten Fassungen nebeneinander zu sehen.
-4. „Modellvergleich“ zeigt, wie viele Referenzfälle bewertbar waren und wo das Ergebnis abweicht.
-5. „Sicherungen“ zeigt gespeicherte Datenbankstände. Im lokalen Betrieb kannst du sie erstellen und prüfen.
-6. „Code verstehen“ öffnet Dateien, Funktionen und einzelne Quellzeilen.
-7. „Abgabecheck“ prüft den Datenstand, die beiden Importe, die Wiederholung
-   ohne neue Analysen und die gespeicherte Ergebnis-CSV.
+Demo nach einem GitHub-Checkout
+Öffne das Terminal im Projektordner und starte python3 start_demo.py.
+Der Befehl erzeugt die Demo mit beiden Lieferungen und dem Wiederholungsnachweis
+und öffnet http://127.0.0.1:8000. Beenden mit Strg+C.
+Für die statische Demo starte python3 start_demo.py --prepare-only.
+Der erzeugte Bericht liegt unter output/demo/report.html.
 
-Für die arbeitende Demo öffne Terminal im Projektordner und starte python3 start_demo.py.
-Öffne anschließend http://127.0.0.1:8000. Der Ordnerwächter importiert beide Beispiele.
-Mit python3 verify_submission.py --demo prüfst du beide Lieferungen und die
-Wiederholung einmal vollständig in einer temporären Datenbank.
-Für deinen Bewerbungstermin findest du die 90-Sekunden-Demo in CODE_VERSTEHEN_DE.md.
+Vorschau aus dem ZIP
+Entpacke das ZIP in einen neuen Ordner und öffne output/preview/report.html.
+Die Datei enthält gekennzeichnete Beispielergebnisse. Der Ablauf im Terminal
+steht unabhängig davon zur Verfügung.
 
-Für eigene Lieferungen erkennt der Ordnerwächter CSV-Ordner und ZIP-Dateien im
-Eingang. Die ZIP-Datei kann die beiden Ordner delivery_1 und delivery_2
-enthalten. Für eine einzelne flache Lieferung benenne sie delivery_1.zip
-oder delivery_2.zip. Unter „Lieferungen“ siehst du die Herkunft und den Status.
-Im Paket liegt die getestete Beispieldatei unter output/demo-inbox/Beispieldaten.zip.
+Was du im Gespräch zeigen kannst
+1. Öffne in der Übersicht „Nächsten Fall prüfen“.
+2. Klicke auf „Änderungen ansehen“ und öffne c001 mit beiden Textfassungen.
+3. Öffne „Abgabecheck“ und zeige die Wiederholung mit null neuen Analysen.
+CODE_VERSTEHEN_DE.md enthält die 90-Sekunden-Demo und eine kleine Live-Übung.
 
-CODE_VERSTEHEN_DE.md führt durch die Demo und die Live-Übung.
-README.md enthält die Startbefehle, die Wiederherstellung und die Hinweise zur GitHub-Abgabe.
-ANFRAGE_DATEN.md enthält die vorbereitete Rückfrage zum Aufgabenmaterial.
-
-In der Vorschau siehst du gekennzeichnete Beispieldaten. Die Originaldaten von WEFRA und der abschließende Lauf stehen aus.
-
-Für WEFRA brauchst du den Link zu einem eigenen GitHub-Repository und Zugriff
-für die Prüfer. Eine Domain ist optional. Der Git-Verlauf steckt bereits im Paket.
+WEFRA-Originale und Abgabe
+Der Ordnerwächter erkennt CSV-Ordner und unterstützte ZIP-Dateien.
+Im Paket liegt ein Beispiel unter output/preview/demo-inbox/Beispieldaten.zip.
+README.md beschreibt den Lauf mit WEFRA-Dateien und den abschließenden Export.
+output/classified_comments.csv ist für den bestätigten Originalexport vorgesehen.
+ANFRAGE_DATEN.md enthält den Entwurf der Rückfrage zum Aufgabenmaterial.
+Der GitHub-Link mit Zugriff auf das vollständige Projekt und seine Historie
+gehört zur Abgabe. Der bisherige Git-Verlauf ist im ZIP enthalten.

@@ -85,3 +85,12 @@ The existing watcher skipped ZIP documents and retried invalid CSVs like transie
 Codex assisted with two reproducible corrections during the synthetic rehearsal. Appending a blank line to `posts.csv` produced zero new analyses, but the original hand-in check accepted the changed input as a replay of the preceding file. The import now records the fingerprint of the exact four CSVs it parsed. The check compares that and the model configuration for successive delivery-2 runs.
 
 A second test put conflicting versions of the same comment at the same edit timestamp in delivery 2. The duplicate briefly changed the stored text during the import and deleted its cached classification, so the same delivery attempted an unnecessary analysis. Invalidation now compares the final comment text and language against the previous stored values inside the import transaction. The test verifies an identical export, zero new analyses and two historical versions for the edited comment.
+
+## Assessment acceptance fixes in V2.7
+
+Codex assisted with a fresh-checkout review and four targeted follow-up fixes.
+
+- A simulated interruption after a product was linked left a previously dismissed case closed before the new analysis. The import now retires the old current analysis if any model input changes. The review stays pending until the new version is available, and the previous decision remains in the history.
+- Reapplying delivery 1 after delivery 2 reverted a product name that had no timestamps. The import now tracks numbered delivery order per record and uses the latest known successful import as a conservative fallback on older databases.
+- A fresh checkout lacked the static report named in the instructions. Starting the demo now also creates the replay evidence. The ZIP preview has a separate path. The final CSV export requires a passing supplied-data verification.
+- Dropping the optional text from the label fixture turned the edited example c001 into a false discrepancy. The evaluator now requires a matching text or an exact edit timestamp for edited comments and reports unverified versions as unscored.

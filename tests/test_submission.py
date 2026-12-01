@@ -1,7 +1,11 @@
 """Verify hand-in evidence against actual fixture imports and saved outputs."""
 from contextlib import closing
+import csv
+import json
 from pathlib import Path
 import shutil
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -9,7 +13,8 @@ from unittest.mock import patch
 from campaign_insights.db import connect
 from campaign_insights.llm import Classifier
 from campaign_insights.pipeline import run
-from campaign_insights.report import report_data
+from campaign_insights.report import active_evaluation, report_data
+from campaign_insights.reviews import ReviewConflict, record_review
 from campaign_insights.submission import delivery_changes
 from evaluate import evaluate
 from verify_submission import check_submission
@@ -50,20 +55,30 @@ class SubmissionTests(unittest.TestCase):
         model = Classifier("ollama", "local-test-model")
         reaction = {"results": [{"term": "TEST REACTION", "count": 1}]}
         prediction = {"topic": "other", "sentiment": "neutral", "side_effect_flag": False, "reason": "Test fixture"}
+        hand_in = self.output.parent / "hand-in" / "classified_comments.csv"
         with patch.object(model, "classify", return_value=prediction) as inference:
             with patch("campaign_insights.fda.request_json", return_value=reaction):
                 run(input_root / "delivery_1", self.db, self.output, model, "live")
                 run(input_root / "delivery_2", self.db, self.output, model, "live")
-                self.assertEqual(check_submission(self.db, self.output)["status"], "pending")
+                blocked = check_submission(self.db, self.output, export=hand_in)
+                self.assertEqual(blocked["status"], "pending")
+                self.assertEqual(blocked["hand_in_csv"]["status"], "blocked")
+                self.assertFalse(hand_in.exists())
                 inference.reset_mock()
                 run(input_root / "delivery_2", self.db, self.output, model, "live")
                 inference.assert_not_called()
-        self.assertEqual(check_submission(self.db, self.output)["status"], "ready")
         result = self.output / "classified_comments.csv"
+        verified_bytes = result.read_bytes()
+        gate = check_submission(self.db, self.output, export=hand_in)
+        self.assertEqual(gate["status"], "ready")
+        self.assertEqual(gate["hand_in_csv"]["status"], "written")
+        self.assertEqual(hand_in.read_bytes(), verified_bytes)
         result.write_bytes(result.read_bytes().replace(b"Test fixture", b"Different reason", 1))
-        gate = check_submission(self.db, self.output)
+        gate = check_submission(self.db, self.output, export=hand_in)
         self.assertEqual(gate["status"], "pending")
         self.assertEqual(gate["csv"]["status"], "mismatch")
+        self.assertEqual(gate["hand_in_csv"]["status"], "blocked")
+        self.assertEqual(hand_in.read_bytes(), verified_bytes)
         changed_model = Classifier("ollama", "local-test-model-v2")
         with patch.object(changed_model, "classify", return_value=prediction):
             run(input_root / "delivery_2", self.db, self.output, changed_model, "cached")
@@ -116,6 +131,100 @@ class SubmissionTests(unittest.TestCase):
                 "SELECT COUNT(*) FROM classification_versions WHERE comment_id='c001'"
             ).fetchone()[0]
         self.assertEqual(versions, 2)
+
+    def test_interrupted_reclassification_leaves_changed_context_open(self):
+        run(EXAMPLES / "delivery_1", self.db, self.output, self.model, "offline")
+        with closing(connect(self.db)) as conn:
+            baseline = next(row for row in report_data(conn)["rows"] if row["id"] == "c011")
+            version = baseline["version_id"]
+            record_review(conn, "c011", version, "dismiss", "Review of the earlier context", "Test")
+        with patch("campaign_insights.pipeline.classify_comments", side_effect=RuntimeError("test interruption")):
+            with self.assertRaisesRegex(RuntimeError, "test interruption"):
+                run(EXAMPLES / "delivery_2", self.db, self.output, self.model, "offline")
+        with closing(connect(self.db)) as conn:
+            report = report_data(conn)
+            pending = next(row for row in report["rows"] if row["id"] == "c011")
+            self.assertEqual(report["summary"]["status"], "failed")
+            self.assertEqual(pending["product_name"], "Gastrelle")
+            self.assertEqual(pending["status"], "pending")
+            self.assertTrue(pending["review_open"])
+            self.assertEqual(pending["review_events"][0]["version_id"], version)
+            with self.assertRaises(ReviewConflict):
+                record_review(conn, "c011", version, "dismiss", "Decision for the old version", "Test")
+        run(EXAMPLES / "delivery_2", self.db, self.output, self.model, "offline")
+        with closing(connect(self.db)) as conn:
+            resumed = next(row for row in report_data(conn)["rows"] if row["id"] == "c011")
+        self.assertEqual(resumed["review"]["state"], "stale")
+        self.assertTrue(resumed["review_open"])
+
+    def test_older_numbered_delivery_cannot_undo_unversioned_product_update(self):
+        for legacy in (False, True):
+            with self.subTest(legacy=legacy):
+                root = self.output.parent / ("legacy" if legacy else "current")
+                second = root / "delivery_2"
+                shutil.copytree(EXAMPLES / "delivery_2", second)
+                products = second / "products.csv"
+                products.write_bytes(products.read_bytes().replace(b"prod02;Gastrelle;", b"prod02;Gastrelle Updated;"))
+                output = root / "output"
+                db = output / "insights.sqlite"
+                run(EXAMPLES / "delivery_1", db, output, self.model, "offline")
+                run(second, db, output, self.model, "offline")
+                before = (output / "classified_comments.csv").read_bytes()
+                if legacy:
+                    with closing(connect(db)) as conn, conn:
+                        conn.execute("DROP TABLE record_delivery_order")  # Simulate a pre-upgrade test database.
+                replay = run(EXAMPLES / "delivery_1", db, output, self.model, "offline")
+                self.assertEqual(replay["classification"]["attempted"], 0)
+                self.assertEqual(replay["classification"]["cache_hits"], 22)
+                self.assertEqual((output / "classified_comments.csv").read_bytes(), before)
+                with closing(connect(db)) as conn:
+                    name = conn.execute("SELECT name FROM products WHERE id='prod02'").fetchone()[0]
+                self.assertEqual(name, "Gastrelle Updated")
+
+    def test_demo_start_includes_replay_proof_and_rejects_hand_in_export(self):
+        command = [sys.executable, str(EXAMPLES.parent / "start_demo.py"), "--prepare-only",
+                   "--output", str(self.output)]
+        for _ in range(2):
+            subprocess.run(command, cwd=self.output.parent, check=True, capture_output=True, text=True, timeout=40)
+        hand_in = self.output.parent / "classified_comments.csv"
+        gate = check_submission(self.db, self.output, export=hand_in)
+        self.assertEqual(gate["delivered"]["replay"], {"id": 3, "reused": 22})
+        self.assertEqual(gate["labels"]["scored"], 19)
+        self.assertEqual(gate["hand_in_csv"]["status"], "blocked")
+        self.assertFalse(hand_in.exists())
+        self.assertIn('"replay":{"id":3,"reused":22}', (self.output / "report.html").read_text(encoding="utf-8"))
+
+    def test_label_without_a_revision_is_not_scored_on_edited_text(self):
+        run(EXAMPLES / "delivery_1", self.db, self.output, self.model, "offline")
+        run(EXAMPLES / "delivery_2", self.db, self.output, self.model, "offline")
+        original = EXAMPLES / "labelled_sample.csv"
+        baseline = evaluate(self.db, original)
+        previous = {**baseline, "evaluation_version": 2}
+        (self.output / "evaluation.json").write_text(json.dumps(previous), encoding="utf-8")
+        self.assertFalse(active_evaluation(self.output, 2, "demo")["current_run"])
+        with original.open(newline="", encoding="utf-8") as file:
+            rows = list(csv.DictReader(file))
+        sample = self.output.parent / "labelled_sample.csv"
+        fields = ["comment_id", "topic", "sentiment", "side_effect_flag", "edited_at"]
+        for edit_date, expected_count, expected_skip in (
+            ("", 19, "unverified_revision"),
+            ("2026-11-24T09:00:00Z", 19, "edited_revision"),
+            ("2026-11-25T10:00:00+01:00", 20, None),
+        ):
+            with self.subTest(edit_date=edit_date):
+                with sample.open("w", newline="", encoding="utf-8") as file:
+                    writer = csv.DictWriter(file, fieldnames=fields, extrasaction="ignore")
+                    writer.writeheader()
+                    writer.writerows({**row, "edited_at": edit_date if row["comment_id"] == "c001" else ""}
+                                     for row in rows)
+                result = evaluate(self.db, sample)
+                self.assertEqual(result["scored"], expected_count)
+                if expected_skip:
+                    self.assertEqual(result["skipped"][0]["comment_id"], "c001")
+                    self.assertEqual(result["skipped"][0]["kind"], expected_skip)
+                    self.assertEqual(result["safety_false_positives"], baseline["safety_false_positives"])
+                else:
+                    self.assertFalse(result["skipped"])
 
     def test_label_breakdown_accounts_for_language_and_reference_safety_misses(self):
         for folder in ("delivery_1", "delivery_2"):
