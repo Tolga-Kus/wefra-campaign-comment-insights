@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Process complete stable delivery folders, with receipts in the selected database."""
+"""Process stable CSV folders or ZIP deliveries, with receipts in the database."""
 import argparse
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
@@ -18,7 +18,8 @@ import time
 from campaign_insights.backups import BackupError, FILES, create_backup
 from campaign_insights.db import connect
 from campaign_insights.fda import now
-from campaign_insights.ingest import TABLES, DataError, digest
+from campaign_insights.ingest import DataError, digest
+from campaign_insights.intake import ArchiveInputError, LABELS, inspect_archives, reference_input, resolve_delivery
 from campaign_insights.llm import Classifier, ModelError
 from campaign_insights.locks import BusyPipelineError, pipeline_lock
 from campaign_insights.pipeline import PipelineError, run
@@ -39,8 +40,10 @@ class WatchStatus:
         self.state = {"mode": "once" if args.once else "continuous", "phase": "starting",
                       "inbox": args.inbox.name, "poll_seconds": args.interval,
                       "heartbeat_seconds": self.interval, "started_at": now(),
-                      "deliveries": [], "counts": {}, "labels": {"status": "waiting"},
+                      "deliveries": [], "archives": [], "counts": {}, "labels": {"status": "waiting"},
                       "backup": {"status": "waiting"}}
+        self.archive_cache = {}
+        self.invalid_deliveries = {}
         self.backup_retry_at = 0
         self.write_failed = False
 
@@ -72,15 +75,6 @@ class WatchStatus:
         phase = "stopped" if kind is KeyboardInterrupt else "failed" if kind else self.state["phase"]
         self.update(phase=phase, stopped_at=now(), active_delivery=None)
 
-def read_delivery(folder):
-    """Read the candidate's exact bytes for a stable input snapshot."""
-    files = [folder / (table + ".csv") for table in TABLES]
-    if not all(path.is_file() and not path.is_symlink() for path in files):
-        return None
-    if (folder / ".synthetic").is_file():
-        files.append(folder / ".synthetic")
-    return {path.name:path.read_bytes() for path in files}
-
 def signature(files):
     """Combine filenames and content hashes, including the data provenance marker."""
     return digest({name:hashlib.sha256(content).hexdigest() for name,content in files.items()})
@@ -110,35 +104,36 @@ def first_delivery_imported(conn):
         AND status IN ('complete','demo','offline','incomplete') LIMIT 1""").fetchone() is not None
 
 
-def update_reference(args, db_target):
+def update_reference(args, db_target, archives):
     """Re-evaluate after a changed label file or a completed analysis revision."""
-    sample = args.inbox / "labelled_sample.csv"
-    if not sample.is_file() or sample.is_symlink():
-        return {"status": "missing", "name": sample.name}
     path = args.output / "evaluation.auto.json"
     try:
-        checksum = hashlib.sha256(sample.read_bytes()).hexdigest()
+        contents = reference_input(args.inbox, archives)
+        if contents is None:
+            return {"status": "missing", "name": LABELS}
+        checksum = hashlib.sha256(contents).hexdigest()
         with closing(connect(db_target)) as conn:
             revision = report_revision(conn)
         if revision["status"] not in FINISHED_RUNS:
-            return {"status": "waiting", "name": sample.name}
+            return {"status": "waiting", "name": LABELS}
         cached = read_json_object(path)
         if not cached or cached.get("evaluation_version") != EVALUATION_VERSION or (
                 cached.get("evaluated_run_id"), cached.get("evaluated_run_status"), cached.get("label_sha256")) != (
                 revision["run_id"], revision["status"], checksum):
-            cached = evaluate(db_target, sample)
+            with tempfile.TemporaryDirectory(prefix="campaign-reference-") as directory:
+                sample = Path(directory) / LABELS
+                sample.write_bytes(contents)
+                cached = evaluate(db_target, sample)
             if cached["evaluated_run_id"] != revision["run_id"] or cached["evaluated_run_status"] != revision["status"]:
-                return {"status": "waiting", "name": sample.name}
-            if hashlib.sha256(sample.read_bytes()).hexdigest() != checksum:
-                return {"status": "waiting", "name": sample.name}
+                return {"status": "waiting", "name": LABELS}
             cached.pop("cases")
             cached["label_sha256"] = checksum
             atomic_text(path, json.dumps(cached, ensure_ascii=False, indent=2) + "\n")
-        return {"status": "ready" if cached["labelled"] else "empty", "name": sample.name,
+        return {"status": "ready" if cached["labelled"] else "empty", "name": LABELS,
                 "evaluated_run_id": cached["evaluated_run_id"], "evaluated_at": cached["evaluated_at"],
                 "labelled": cached["labelled"], "scored": cached["scored"]}
     except (OSError, ValueError, sqlite3.DatabaseError) as exc:
-        return {"status": "invalid", "name": sample.name, "message": str(exc)[:240]}
+        return {"status": "invalid", "name": LABELS, "message": str(exc)[:240]}
 
 
 def update_backup(args, db_target, state):
@@ -175,21 +170,30 @@ def update_backup(args, db_target, state):
 
 def scan(args, classifier, db_target, previous, retry, state):
     """Run only stable ready folders and back off when processing fails."""
-    failures = 0
     config = digest([classifier.config_hash,args.fda])
     deliveries = []
     present = set()
     earlier_unready = None
     state.update(phase="scanning", active_delivery=None)
-    for folder in sorted(args.inbox.iterdir(), key=delivery_order):
-        if not folder.is_dir() or folder.is_symlink() or folder.name.startswith("."):
-            continue
+    archives = inspect_archives(args.inbox, state.archive_cache)
+    failures = sum(item["status"] == "invalid" for item in archives.records)
+    folders = [folder for folder in args.inbox.iterdir()
+               if folder.is_dir() and not folder.is_symlink() and not folder.name.startswith(".")]
+    existing_names = {folder.name.casefold() for folder in folders}
+    folders.extend(args.inbox / name for name in archives.deliveries.keys() - existing_names)
+    for folder in sorted(folders, key=delivery_order):
         numbered = not delivery_order(folder)[0]
         key = str(folder.resolve())
         delivery = {"name": folder.name, "status": "stabilising"}
         deliveries.append(delivery)
         try:
-            data = read_delivery(folder)
+            source = resolve_delivery(folder, archives)
+        except ArchiveInputError as exc:
+            delivery.update(status="invalid", message=str(exc))
+            if numbered and earlier_unready is None:
+                earlier_unready = folder.name
+            failures += 1
+            continue
         except OSError as exc:
             print(f"Cannot read delivery {folder.name}: {type(exc).__name__}",file=sys.stderr,flush=True)
             delivery.update(status="retry", message="CSV-Dateien konnten nicht gelesen werden.")
@@ -197,15 +201,15 @@ def scan(args, classifier, db_target, previous, retry, state):
                 earlier_unready = folder.name
             failures += 1
             continue
-        if data is None:
+        if source.archived:
+            delivery["archive"] = source.source
+        if source.missing:
             previous.pop(key,None)
-            missing = [f"{name}.csv" for name in TABLES
-                       if not (folder / f"{name}.csv").is_file() or (folder / f"{name}.csv").is_symlink()]
-            delivery.update(status="missing", missing_files=missing)
+            delivery.update(status="missing", missing_files=source.missing)
             if numbered and earlier_unready is None:
                 earlier_unready = folder.name
             continue
-        fingerprint = signature(data)
+        fingerprint = signature(source.files)
         retry_key = (key,fingerprint)
         present.add(retry_key)
         stable = args.once or previous.get(key) == fingerprint
@@ -216,6 +220,12 @@ def scan(args, classifier, db_target, previous, retry, state):
         if not stable:
             if numbered:
                 earlier_unready = folder.name
+            continue
+        if retry_key in state.invalid_deliveries:
+            delivery.update(status="invalid", message=state.invalid_deliveries[retry_key])
+            if numbered:
+                earlier_unready = folder.name
+            failures += 1
             continue
         attempts, next_attempt, blocks_later = retry.get(retry_key,(0,0,False))
         if not args.once and time.monotonic() < next_attempt:
@@ -237,7 +247,7 @@ def scan(args, classifier, db_target, previous, retry, state):
             with tempfile.TemporaryDirectory(prefix="campaign-delivery-") as temp:
                 snapshot = Path(temp) / folder.name
                 snapshot.mkdir()
-                for filename,content in data.items():
+                for filename,content in source.files.items():
                     (snapshot/filename).write_bytes(content)
                 summary = run(snapshot,db_target,args.output,classifier,args.fda,
                               max_new_comments=args.max_new_comments)
@@ -249,7 +259,14 @@ def scan(args, classifier, db_target, previous, retry, state):
             retry.pop(retry_key,None)
             delivery.update(status="complete", run_id=summary["run_id"])
             print(json.dumps({"delivery":folder.name,**summary},ensure_ascii=False),flush=True)
-        except (PipelineError,DataError,OSError,sqlite3.DatabaseError) as exc:
+        except DataError as exc:
+            failures += 1
+            state.invalid_deliveries[retry_key] = str(exc)[:240]
+            delivery.update(status="invalid", message=state.invalid_deliveries[retry_key])
+            if numbered:
+                earlier_unready = folder.name
+            print(f"Delivery {folder.name} needs corrected input: {exc}", file=sys.stderr, flush=True)
+        except (PipelineError,OSError,sqlite3.DatabaseError) as exc:
             failures += 1
             delay = min(300, max(5,args.interval) * 2**min(attempts,6))
             retry[retry_key] = (attempts+1,time.monotonic()+delay, not imported)
@@ -259,18 +276,23 @@ def scan(args, classifier, db_target, previous, retry, state):
             print(f"Delivery {folder.name} pending: {exc}. Retry delay {delay:g} seconds.",file=sys.stderr,flush=True)
     for key in retry.keys() - present:
         del retry[key]
+    for key in state.invalid_deliveries.keys() - present:
+        del state.invalid_deliveries[key]
     for key in previous.keys() - {name for name, _ in present}:
         del previous[key]
     state.update(phase="evaluating", active_delivery=None)
     previous_label = state.state["labels"]
-    labels = update_reference(args, db_target)
+    labels = update_reference(args, db_target, archives)
     previous_backup = state.state["backup"]
     backup = update_backup(args, db_target, state)
     counts = {name:sum(row["status"] == name for row in deliveries)
-              for name in ("complete", "stabilising", "missing", "waiting_previous", "retry")}
-    state.update(phase="attention" if counts["retry"] else "waiting", deliveries=deliveries[-40:],
+              for name in ("complete", "stabilising", "missing", "waiting_previous", "retry", "invalid")}
+    previous_archives = state.state["archives"]
+    state.update(phase="attention" if failures or counts["retry"] else "waiting", deliveries=deliveries[-40:],
+                 archives=archives.records[-40:],
                  counts=counts, labels=labels, backup=backup, last_scan_at=now())
-    if any("run_id" in row for row in deliveries) or labels != previous_label or backup != previous_backup:
+    if (any("run_id" in row for row in deliveries) or labels != previous_label
+            or backup != previous_backup or state.state["archives"] != previous_archives):
         try:
             with pipeline_lock(db_target), closing(connect(db_target)) as conn:
                 render_report(conn, args.output)

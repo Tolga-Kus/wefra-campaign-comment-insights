@@ -75,3 +75,7 @@ The first PostgreSQL recovery test failed because the archive tried to create th
 ## Assessment proof in V2.4
 
 The previous watcher only saw an earlier delivery when its folder existed. Reviewing a delivery-2-only inbox exposed an ordering gap. A test now starts with that inbox, verifies that no import ran, then adds delivery 1 and verifies the order. The new hand-in check compares the saved CSV with the database and keeps the synthetic example state visible even when all fixture checks pass. The model comparison now accounts for skipped safety-labelled cases separately and reports agreement by field and recorded language. These measurements use the existing examples and the same model prompt.
+
+## Intake and review flow in V2.5
+
+The existing watcher skipped ZIP documents and retried invalid CSVs like transient processing failures. The new workflow reads known archive slots directly, reports conflicting copies and waits for changed bytes after a structural error. Its regression tests run the same imports from loose folders and from the supported archive layouts. The overview links directly to the first open case. Change records open the exact analysis version they reference, so a later revision does not alter the evidence for an earlier import.

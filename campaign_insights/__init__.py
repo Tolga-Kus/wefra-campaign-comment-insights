@@ -1,2 +1,2 @@
 """Campaign Comment Insights: a small, auditable, standard-library pipeline."""
-__version__ = "2.4.0"
+__version__ = "2.5.0"

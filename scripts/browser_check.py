@@ -15,6 +15,19 @@ def check_layout(page,width):
     expect(page.locator("#metrics .number").first).to_have_text("22")
     expect(page.locator("#screen-title")).to_have_text("Übersicht")
     expect(page.locator("#review")).to_be_hidden()
+    expect(page.get_by_role("button", name="Nächsten Fall prüfen")).to_be_visible()
+    page.get_by_role("button", name="Nächsten Fall prüfen").click()
+    expect(page.get_by_role("dialog")).to_be_visible()
+    page.keyboard.press("Escape")
+    activity = page.locator("#last-activity")
+    expect(activity).to_contain_text("Lieferung 2 im Vergleich")
+    expect(activity).to_contain_text("18")
+    activity.get_by_role("link", name="Änderungen ansehen").click()
+    expect(page.locator("#screen-title")).to_have_text("Lieferungen")
+    expect(page.get_by_role("heading", name="Änderungen in Lieferung 2")).to_be_focused()
+    page.go_back()
+    expect(page.locator("#screen-title")).to_have_text("Übersicht")
+    page.locator("#filter-panel summary").click()
     page.select_option("#product","prod01")
     assert int(page.locator("#metrics .number").first.inner_text())<22
     page.click("#reset")
@@ -88,15 +101,20 @@ def check_review(page):
     rollup=list(csv.DictReader(io.StringIO(Path(event.value.path()).read_text(encoding="utf-8"))))
     assert sum(int(row["comments"]) for row in rollup)==22
 
-def check_workflow(page, live):
+def check_workflow(page, live, archive=None):
     """Follow the actual connection to preflight and the automatic reference result."""
     page.get_by_role("link",name="Lieferungen",exact=True).click()
     expect(page.get_by_role("heading",name="Ordnerwächter")).to_be_visible()
+    if archive:
+        expect(page.locator("#archive-board")).to_contain_text(archive)
+        expect(page.locator("#delivery-board")).to_contain_text("Quelle "+archive)
     if live:
         expect(page.locator("#delivery-board")).to_contain_text("delivery_2", timeout=15000)
         page.get_by_role("button",name="Lieferungen vorprüfen").click()
         expect(page.locator("#preflight-result")).to_contain_text("Beide Lieferungen sind einlesbar.")
         expect(page.locator("#preflight-result")).to_contain_text("20 gültige Labels")
+        if archive:
+            expect(page.locator("#preflight-result")).to_contain_text("ZIP-Eingänge")
     else:
         expect(page.get_by_role("button",name="Lieferungen vorprüfen")).to_be_hidden()
     page.get_by_role("link",name="Modellvergleich",exact=True).click()
@@ -146,6 +164,10 @@ def check_submission_and_changes(page, width):
         changes.get_by_text("Betroffene Kommentare ansehen").click()
         changes.locator(".delivery-row").filter(has_text="c001").get_by_role("button", name="Fall öffnen").click()
         expect(page.get_by_role("heading", name="Kommentar c001")).to_be_visible()
+        compare = page.locator(".case-comparison")
+        expect(compare).to_have_attribute("open", "")
+        expect(compare.locator(".comparison-before")).to_contain_text("Einschlafen")
+        expect(compare.locator(".comparison-after mark")).to_contain_text("Herzrasen")
         page.keyboard.press("Escape")
         with page.expect_download() as download:
             page.get_by_role("button", name="Änderungen als CSV").click()
@@ -163,6 +185,7 @@ def main():
     parser.add_argument("--screenshot",type=Path)
     parser.add_argument("--browser",default=os.getenv("CAMPAIGN_CHROMIUM"),
                         help="Optional Chromium executable. Default: Playwright Chromium.")
+    parser.add_argument("--expect-archive", help="Assert that this source ZIP appears in the delivery workflow.")
     args=parser.parse_args()
     live = args.report.startswith("http://")
     address = args.report if live else Path(args.report).resolve().as_uri()
@@ -178,7 +201,7 @@ def main():
             if args.screenshot and width==1440:
                 page.screenshot(path=str(args.screenshot))
             check_code(page)
-            check_workflow(page,live)
+            check_workflow(page,live,args.expect_archive)
             if width==390:
                 check_review(page)
             check_backups(page,live,width)

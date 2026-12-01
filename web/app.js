@@ -89,6 +89,7 @@ function showScreen(name, focus = false) {
     else link.removeAttribute("aria-current");
   }
   $("filters").hidden = !["overview","all","review"].includes(screen);
+  $("filter-panel").hidden = $("filters").hidden;
   $("screen-title").textContent = screens[screen][0];
   $("report-context").textContent = screens[screen][1];
   if (focus) {
@@ -106,6 +107,11 @@ function navigate(event) {
     try { history.pushState(null,"","#"+name); } catch { /* The embedded preview may restrict browser history. */ }
   }
   showScreen(name,true);
+  if (link.dataset.focusTarget) {
+    const target = $(link.dataset.focusTarget);
+    target?.focus({preventScroll:true});
+    target?.scrollIntoView({block:"start"});
+  }
 }
 
 function readLocalEvents() {
@@ -192,8 +198,7 @@ function reviewReasons(row) {
   return causes;
 }
 
-function reviewSelection(rows, mode) {
-  const reason = $("review-reason").value;
+function reviewSelection(rows, mode, reason = "all") {
   return rows.filter(row => {
     const decision = activeReview(row);
     return (row.needs_review || Boolean(decision.event)) &&
@@ -223,26 +228,68 @@ function renderMetrics(rows, openCount) {
 function renderOverview(pending) {
   const action = $("next-step");
   const hasData = Boolean(state.rows.length);
-  const title = pending ? fmt.format(pending) + " offene Prüffälle" : hasData ? "Keine offenen Fälle in der Auswahl" : "Bereit für die erste Lieferung";
-  const description = pending ? "Kommentar, Markierung und Analyseversion stehen im Fall zusammen." : hasData ?
-    "Bearbeitete Entscheidungen bleiben im Prüfverlauf sichtbar." : "Unter Lieferungen siehst du die Eingangsprüfung und den Ordnerwächter.";
-  const link = element("a",hasData ? "Prüfliste öffnen" : "Lieferungen ansehen","button primary");
-  link.href = hasData ? "#review" : "#runs";
-  action.replaceChildren(element("h2",title),element("p",description),link);
-  const last = state.runs[0];
-  const stats = last?.summary?.classification;
-  const card = $("last-activity");
-  card.replaceChildren(element("h2","Letzter Import"));
-  if (!last) {
-    card.append(element("p","Warte auf einen verarbeiteten Ordner.","muted"));
-    return;
+  const first = pending[0];
+  const title = first ? fmt.format(pending.length) + " offene Prüffälle" : hasData ?
+    "Keine offenen Fälle in der Auswahl" : "Bereit für die erste Lieferung";
+  action.replaceChildren(element("h2",title));
+  const actions = element("div",null,"actions");
+  if (first) {
+    const preview = element("div",null,"case-preview");
+    const context = [first.product_name, first.campaign_name, first.id].filter(Boolean).join(" · ");
+    preview.append(element("p",context,"case-location"), caseQuote(first),
+      element("p",reviewReasons(first).map(([,label]) => label).join(" · ") || "Menschliche Prüfung offen", "case-reason"));
+    action.append(preview);
+    actions.append(button("Nächsten Fall prüfen",()=>openCase(first.id),"button primary"));
   }
-  card.append(element("p",last.delivery+" · "+(runNames[last.status] || last.status),"activity-name"),
-    element("p",dateLabel(last.finished_at || last.started_at),"muted"));
-  if (stats) card.append(element("p",fmt.format(stats.attempted)+" neu analysiert · "+fmt.format(stats.cache_hits)+" wiederverwendet","activity-counts"));
+  const link = element("a",hasData ? "Prüfliste öffnen" : "Lieferungen ansehen",first ? "button quiet" : "button primary");
+  link.href = hasData ? "#review" : "#runs";
+  actions.append(link);
+  action.append(actions);
+  const last = state.runs[0];
+  const card = $("last-activity");
+  const delta = state.delivery_changes;
+  card.replaceChildren(element("h2",delta ? "Lieferung 2 im Vergleich" : "Letzter Import"));
+  if (delta) {
+    const updates = delta.changes.length;
+    const reused = delta.reused;
+    const bar = element("div",null,"bar reuse-bar");
+    bar.setAttribute("role","img");
+    bar.setAttribute("aria-label",fmt.format(updates)+" neue Analyseversionen, "+fmt.format(reused)+" wiederverwendet");
+    for (const [value,className] of [[updates,"updated-part"],[reused,"reused-part"]]) {
+      if (!value) continue;
+      const segment = element("span",null,className);
+      segment.style.flexGrow = String(value);
+      bar.append(segment);
+    }
+    const counts = element("div",null,"import-counts");
+    for (const [value,label] of [[updates,"Neue Analyseversionen"],[reused,"Wiederverwendete Ergebnisse"]]) {
+      const count = element("div",null,"import-count");
+      count.append(element("strong",fmt.format(value)),element("span",label));
+      counts.append(count);
+    }
+    card.append(counts,bar);
+    const replay = state.submission?.delivered?.replay;
+    if (replay) card.append(element("p","0 neue Analysen bei der unveränderten Wiederholung","note"));
+    const changes = element("a","Änderungen ansehen","button");
+    changes.href = "#runs";
+    changes.dataset.focusTarget = "delivery-changes-title";
+    const proof = element("div",null,"actions");
+    proof.append(changes);
+    card.append(proof);
+  } else if (last) {
+    const stats = last.summary.classification;
+    card.append(element("p",last.delivery+" · "+(runNames[last.status] || last.status),"activity-name"),
+      element("p",dateLabel(last.finished_at || last.started_at),"muted"));
+    if (stats) card.append(element("p",fmt.format(stats.attempted)+" neu analysiert · "+
+      fmt.format(stats.cache_hits)+" wiederverwendet","activity-counts"));
+  } else {
+    card.append(element("p","CSV-Ordner und ZIP-Dateien erscheinen unter Lieferungen.","muted"));
+  }
   const checkLink = element("a","Abgabecheck öffnen","button");
   checkLink.href = "#submission";
-  card.append(checkLink);
+  const cardActions = card.querySelector(".actions") || element("div",null,"actions");
+  cardActions.append(checkLink);
+  if (!cardActions.parentNode) card.append(cardActions);
 }
 
 function renderCampaigns(rows) {
@@ -393,10 +440,11 @@ function renderWorkflow() {
   const board = $("delivery-board");
   const data = state.automation;
   board.replaceChildren();
+  renderArchives($("archive-board"),data?.archives);
   const preflight = embedded.interactive && state.preflight_available;
   $("preflight-run").hidden = !preflight;
   $("preflight-hint").textContent = preflight ?
-    "Prüft die beiden Lieferungen und die optionale Referenzdatei im eingerichteten Ordner. Dafür sind keine KI-Aufrufe nötig." :
+    "Prüft CSV-Ordner, ZIP-Dateien und die Referenzstichprobe. Dafür sind keine KI-Aufrufe nötig." :
     "Die Vorprüfung ist im lokalen Server mit eingerichtetem Lieferordner verfügbar.";
   if (!data) {
     status.replaceChildren(element("p",embedded.interactive ? "Warte auf den ersten Status des Ordnerwächters." :
@@ -415,30 +463,50 @@ function renderWorkflow() {
   status.replaceChildren(element("span",badge || "Status offen","status-chip"+(disconnected ? " status-hold" : "")));
   const info = [data.inbox ? "Ordner „"+data.inbox+"“" : "",data.last_scan_at ? "Letzte Prüfung "+dateLabel(data.last_scan_at) : ""].filter(Boolean);
   if (info.length) status.append(element("p",info.join(" · "),"muted"));
+  if (!archived && data.inbox) status.append(element("p","Lege CSV-Ordner oder ein ZIP in den Eingang.","note"));
   if (data.active_delivery && !disconnected) status.append(element("p",data.active_delivery+" wird verarbeitet.","activity-name"));
   const counts = data.counts || {};
   if (Object.keys(counts).length) {
     const row = element("div",null,"workflow-counts");
-    for (const [key,label] of [["complete","verarbeitet"],["missing","unvollständig"],["waiting_previous","warten auf Vorgänger"],["retry","mit Wiederholung"]]) {
-      if (key === "waiting_previous" && !counts[key]) continue;
+    for (const [key,label] of [["complete","verarbeitet"],["missing","unvollständig"],["waiting_previous","warten auf Vorgänger"],
+      ["retry","mit Wiederholung"],["invalid","Korrektur nötig"]]) {
+      if (key !== "complete" && !counts[key]) continue;
       row.append(element("span",fmt.format(counts[key] || 0)+" "+label,"tag"));
     }
     status.append(row);
   }
   const names = {complete:"Verarbeitet",missing:"Dateien fehlen",stabilising:"Wartet auf stabilen Stand",
-    waiting_previous:"Wartet auf frühere Lieferung",retry:"Wiederholung geplant"};
+    waiting_previous:"Wartet auf frühere Lieferung",retry:"Wiederholung geplant",invalid:"Korrektur nötig"};
   for (const entry of data.deliveries || []) {
     const row = element("div",null,"delivery-row");
     const head = element("div",null,"delivery-head");
     head.append(element("strong",entry.name),element("span",names[entry.status] || entry.status,
       "tag "+(entry.status === "complete" ? "ok" : "warn")));
     row.append(head);
+    if (entry.archive) row.append(element("p","Quelle "+entry.archive,"note"));
     const reason = entry.missing_files?.join(", ") || entry.previous_delivery || entry.message ||
       (entry.retry_seconds ? "Erneuter Versuch in ungefähr "+fmt.format(entry.retry_seconds)+" s" : "");
     if (reason) row.append(element("p",reason,"note"));
     board.append(row);
   }
   if (!board.children.length) board.append(element("p","Im Ordner wurden noch keine Lieferungen erfasst.","empty"));
+}
+
+function renderArchives(target, archives = []) {
+  target.replaceChildren();
+  if (!archives.length) return;
+  const states = {read:"Dateien erkannt",invalid:"Korrektur nötig",stabilising:"Wartet auf stabilen Stand"};
+  target.append(element("h3","ZIP-Eingänge"));
+  for (const archive of archives) {
+    const row = element("div",null,"delivery-row");
+    const head = element("div",null,"delivery-head");
+    head.append(element("strong",archive.name),element("span",states[archive.status],
+      "tag "+(archive.status === "read" ? "ok" : "warn")));
+    row.append(head);
+    const contents = [...(archive.deliveries || []),...(archive.labels ? ["Referenzstichprobe"] : [])].join(" · ");
+    if (archive.message || contents) row.append(element("p",archive.message || contents,"note"));
+    target.append(row);
+  }
 }
 
 function renderPreflight(result) {
@@ -454,6 +522,7 @@ function renderPreflight(result) {
     head.append(element("strong",delivery.folder),element("span",names[delivery.status] || delivery.status,
       "tag "+(delivery.status === "valid" ? "ok" : "warn")));
     row.append(head);
+    if (delivery.archive) row.append(element("p","Quelle "+delivery.archive,"note"));
     const details = delivery.missing_files?.join(", ") || delivery.error;
     if (details) row.append(element("p",details,"note"));
     if (delivery.import) row.append(element("p",fmt.format(delivery.import.unresolved_comments)+" offene Kommentarzuordnungen", "note"));
@@ -467,6 +536,10 @@ function renderPreflight(result) {
   const sample = result.labelled_sample;
   if (sample) root.append(element("p","Referenzdatei · "+(sample.status === "missing" ? "ausstehend (optional)" :
     sample.status === "valid" ? fmt.format(sample.rows)+" gültige Labels" : names[sample.status] || sample.status),"note"));
+  if (sample?.error) root.append(element("p",sample.error,"note"));
+  const archives = element("div",null,"archive-findings");
+  renderArchives(archives,result.archives);
+  root.append(archives);
 }
 
 async function requestPreflight() {
@@ -597,7 +670,7 @@ function renderDeliveryChanges() {
     const row = element("div",null,"delivery-row delivery-head");
     row.append(element("span",change.comment_id+" · "+names[change.reason]+
       (["ok","demo"].includes(change.status) ? "" : " · Analyse offen")),
-      button("Fall öffnen",()=>openCase(change.comment_id)));
+      button("Fall öffnen",()=>openCase(change.comment_id,change.version_id)));
     details.append(row);
   }
   if (record.changes.length > 12) details.append(element("p","Die CSV enthält alle Änderungen dieses Laufs.","note"));
@@ -725,7 +798,10 @@ function render() {
   const rows = filtered();
   const pending = reviewSelection(rows,"open");
   const reviewMode = $("review-filter").value;
-  const queue = reviewMode === "open" ? pending : reviewSelection(rows,reviewMode);
+  const reason = $("review-reason").value;
+  const queue = reviewMode === "open" && reason === "all" ? pending : reviewSelection(rows,reviewMode,reason);
+  const filterActive = Boolean($("product").value || $("campaign").value || $("search").value.trim());
+  $("filter-state").textContent = filterActive ? fmt.format(rows.length)+" von "+fmt.format(state.rows.length) : "";
   $("review-count").textContent = fmt.format(pending.length) + " offen";
   const openTotal = state.rows.filter(row => (row.needs_review || activeReview(row).event) && !activeReview(row).closed).length;
   $("nav-count").textContent = fmt.format(openTotal);
@@ -733,7 +809,7 @@ function render() {
   reviewPage = Math.min(reviewPage, Math.max(0, Math.ceil(queue.length/pageSize)-1));
   allPage = Math.min(allPage, Math.max(0, Math.ceil(rows.length/pageSize)-1));
   renderMetrics(rows,pending.length);
-  renderOverview(pending.length);
+  renderOverview(pending);
   renderTable($("review-rows"),queue,reviewPage,true);
   renderTable($("all-rows"),rows,allPage,false);
   paging($("review-pager"),queue.length,reviewPage,p => {reviewPage=p;render()});
@@ -901,7 +977,58 @@ function caseHistory(row) {
   return container;
 }
 
-function openCase(id) {
+function changedFragments(before, after) {
+  const earlier = before.match(/\s+|\S+/g) || [];
+  const later = after.match(/\s+|\S+/g) || [];
+  const commonLimit = Math.min(earlier.length,later.length);
+  let start = 0;
+  let end = 0;
+  while (start < commonLimit && earlier[start] === later[start]) start++;
+  while (start + end < commonLimit && earlier.at(-1-end) === later.at(-1-end)) end++;
+  return [earlier,later].map(words => [
+    words.slice(0,start).join(""),
+    words.slice(start,words.length-end).join(""),
+    words.slice(words.length-end).join("")
+  ]);
+}
+
+function caseComparison(row, versionId = null) {
+  const versions = row.history || [];
+  const index = versionId === null ? versions.length-1 : versions.findIndex(version=>version.id===versionId);
+  if (index < 1) return null;
+  const previous = versions[index-1], current = versions[index];
+  if (previous.input_hash === current.input_hash) return null;
+  const box = element("details",null,"section-details case-comparison");
+  box.open = versionId !== null || activeReview(row).state === "stale";
+  box.append(element("summary","Vorher und nachher · Version "+previous.id+" → "+current.id));
+  const grid = element("div",null,"comparison-grid");
+  const textChanged = previous.text_snapshot !== current.text_snapshot;
+  const fragments = changedFragments(previous.text_snapshot || "",current.text_snapshot || "");
+  for (const [i, version] of [previous,current].entries()) {
+    const item = element("div",null,i ? "comparison-after" : "comparison-before");
+    item.append(element("h3",i ? "Nachher" : "Vorher"));
+    if (textChanged) {
+      const quote = element("blockquote");
+      const [leading,change,trailing] = fragments[i];
+      quote.append(document.createTextNode(leading));
+      if (change) quote.append(element("mark",change));
+      quote.append(document.createTextNode(trailing));
+      if (!quote.textContent) quote.textContent = "Kommentartext fehlte";
+      item.append(quote);
+    }
+    item.append(factList([
+      ["Produkt",version.product_name_snapshot || "Produkt offen"],
+      ["Wirkstoff",version.ingredient_snapshot || "Wirkstoff offen"],
+      ["Sprache",version.language_snapshot || "Sprache offen"],
+      ["Auswertung",topicNames[version.topic]+" · "+sentimentLabels[version.sentiment]]
+    ]));
+    grid.append(item);
+  }
+  box.append(grid,button("Vergleich erklären",()=>openHelp("comparison")));
+  return box;
+}
+
+function openCase(id, comparisonVersion = null) {
   const row = state.rows.find(item => item.id === id);
   if (!row) return;
   const body = dialogContent("Kommentar " + row.id);
@@ -923,7 +1050,10 @@ function openCase(id) {
   const actions = element("div",null,"actions");
   actions.append(button("Markierung erklären",()=>openHelp("safety")),
     button("Versionen erklären",()=>openHelp("versions")));
-  body.append(actions,caseHistory(row));
+  const comparison = caseComparison(row,comparisonVersion);
+  body.append(actions);
+  if (comparison) body.append(comparison);
+  body.append(caseHistory(row));
   if (row.version_id) body.append(reviewForm(row));
 }
 
@@ -974,7 +1104,8 @@ function reviewForm(row) {
       confirmation.append(element("p",browserSaved ?
         "Entscheidung gespeichert. Der Verlauf zeigt den neuen Eintrag." :
         "Entscheidung in dieser Sitzung erfasst. Sichere sie über den CSV-Export."));
-      const next = reviewSelection(filtered(),"open").find(item => item.id !== row.id);
+      const reason = activeScreen === "review" ? $("review-reason").value : "all";
+      const next = reviewSelection(filtered(),"open",reason).find(item => item.id !== row.id);
       if (next) confirmation.append(button("Nächsten offenen Fall öffnen",()=>openCase(next.id),"button primary"));
       $("drawer-body").prepend(confirmation);
     } catch (error) {

@@ -1,5 +1,14 @@
 # Verification record
 
+## V2.5 | ZIP intake and reviewer workflow
+
+| Check | Observed result |
+| --- | --- |
+| Python suite | 63 tests passed. The added coverage exercises a ZIP with both deliveries, a flat second ZIP arriving early, conflicting copies, duplicate ZIP members and retries after a CSV correction. |
+| Processing proof | 22 synthetic comments and two delivery receipts remained after the same ZIP bytes were found under a new name. The reference comparison scored 19 of 20 rows and the automated backup completed. |
+| Error handling | Conflicting representations produced no import. An unchanged invalid CSV produced one failed import attempt in a running watcher. A corrected file reopened the queue. |
+| Load | The unchanged replay reused 3,100 results without new classifications in demo mode. |
+
 ## V2.4 | Hand-in rehearsal and delivery evidence
 
 | Check | Observed result |

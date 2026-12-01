@@ -26,6 +26,12 @@ The packaged HTML also opens as a standalone file. It embeds the data and source
 
 The workspace opens on an overview with links to the review queue, comments, deliveries, the reference comparison, and recovery points. Searches and product filters carry over between the overview and comment views. In the queue, the review-reason filter shows marked signals, pending analyses, missing data or reopened cases. After saving a decision, the next matching open case is available from the confirmation. The local server connects CSV preflight to the configured inbox and serves the current CSV exports.
 
+### Reviewer walkthrough
+
+1. Open **Übersicht** and select **Nächsten Fall prüfen** to inspect the flagged text, its context and the review history.
+2. Select **Änderungen ansehen** in the delivery card. Open c001 in the example change list. The report shows the recorded earlier and later comment text with its analysis and product context.
+3. Open **Abgabecheck** to verify the two imports, unchanged repeat, input provenance and exact five-column export.
+
 Run a complete offline rehearsal in a temporary database with `python3 verify_submission.py --demo`. It processes both examples, repeats delivery 2 and checks the five-column output against the stored analysis. The demo creates no model or openFDA requests.
 
 ## Real LLM + openFDA
@@ -203,7 +209,15 @@ python3 app.py --output output/original --inbox data
 
 The watcher waits for two matching snapshots of a complete folder. A later numbered delivery waits when an earlier numbered folder is present with missing or unusable input files. It processes a private copy and stores a receipt in the active database after success. Only one watcher owns that database at a time. Failed runs retry with backoff. Use `--once` for a controlled scan. When another program exports into the inbox, prepare the folder outside it and move the complete folder in.
 
-Delivery 2 also waits when the first folder is entirely absent, until a run for delivery 1 is recorded in the same database. A processed first folder can be moved out of the inbox. Under **Lieferungen**, the change list uses stored analysis versions to show new comments, edited text, changed model input and configuration changes from the latest second-delivery run with new versions. The separate change CSV contains all those cases. An unchanged repeat preserves this evidence.
+Delivery 2 also waits when the first folder is entirely absent, until a run for delivery 1 is recorded in the same database. A processed first folder can be moved out of the inbox. Under **Lieferungen**, the change list uses stored analysis versions to show new comments, edited text, changed model input and configuration changes. A case opens the exact version from that run alongside its predecessor. The separate change CSV contains all affected cases. An unchanged repeat preserves this evidence.
+
+Place a ZIP in the same inbox to automate intake without manual extraction. It can contain numbered delivery folders under a wrapper folder, or the four CSVs in a single ZIP named `delivery_1.zip` or `delivery_2.zip`. An optional `labelled_sample.csv` can be in the archive. The watcher reads the required files into a temporary snapshot. Byte-identical copies use the same receipt. Conflicting copies and structurally invalid input are shown in **Lieferungen**. A continuously running watcher retries invalid CSVs when their content changes, and applies backoff to temporary processing errors.
+
+```bash
+python3 check_deliveries.py data/campaign-data.zip
+```
+
+Preflight accepts an input directory or one ZIP. It uses a temporary copy and the same schema checks as the normal import. The ZIP reader accepts up to 1,000 entries and 64 MiB for the archive and selected uncompressed files. Keep supplied data under `data/` or an external inbox with appropriate permissions.
 
 ### C: Docker Compose and PostgreSQL
 

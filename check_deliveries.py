@@ -4,10 +4,12 @@ import argparse
 from contextlib import closing
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from campaign_insights.db import connect
 from campaign_insights.fda import now
 from campaign_insights.ingest import TABLES, DataError, ingest
+from campaign_insights.intake import ArchiveInputError, LABELS, inspect_archives, reference_input, resolve_delivery
 from evaluate import read_labels
 
 
@@ -51,31 +53,57 @@ def check_label_file(path):
 
 
 def check_deliveries(data_root):
-    """Inspect the two folders in arrival order, without writing to disk or the network."""
+    """Inspect the two inputs in order, without changing source files or the active database."""
     data_root = Path(data_root)
-    folders = [data_root / name for name in ("delivery_1", "delivery_2")]
-    origins = {"synthetic" if (folder / ".synthetic").is_file() else "supplied"
-               for folder in folders if folder.is_dir()}
+    archives = inspect_archives(data_root)
+    findings, origins = [], set()
+    with TemporaryDirectory(prefix="campaign-input-check-") as directory, closing(connect(":memory:")) as conn:
+        snapshot = Path(directory)
+        previous = None
+        for name in ("delivery_1", "delivery_2"):
+            try:
+                delivery = resolve_delivery(data_root / name, archives)
+            except (ArchiveInputError, OSError) as exc:
+                result = {"folder": name, "status": "invalid", "error": str(exc),
+                          "previous_delivery_status": previous, "missing_files": []}
+            else:
+                if delivery.files:
+                    origins.add("synthetic" if ".synthetic" in delivery.files else "supplied")
+                folder = snapshot / name
+                folder.mkdir()
+                for filename, contents in delivery.files.items():
+                    (folder / filename).write_bytes(contents)
+                result = check_delivery(conn, folder, previous)
+                if delivery.archived:
+                    result["archive"] = delivery.source
+            previous = result["status"]
+            findings.append(result)
+        try:
+            sample = reference_input(data_root, archives)
+        except (ArchiveInputError, OSError) as exc:
+            labels = {"filename": LABELS, "required": False, "status": "invalid", "error": str(exc)}
+        else:
+            if sample is not None:
+                (snapshot / LABELS).write_bytes(sample)
+            labels = check_label_file(snapshot / LABELS)
     if len(origins) > 1:
-        return {"input_ready": False, "data_kind": "mixed",
+        return {"input_ready": False, "data_kind": "mixed", "archives": archives.records,
                 "error": "Use separate folders for synthetic and supplied data."}
 
-    with closing(connect(":memory:")) as conn:
-        first = check_delivery(conn, folders[0], None)
-        second = check_delivery(conn, folders[1], first["status"])
-
     return {
-        "input_ready": all(result["status"] == "valid" for result in (first, second)),
+        "input_ready": all(result["status"] == "valid" for result in findings)
+        and all(archive["status"] == "read" for archive in archives.records),
         "data_kind": next(iter(origins), "missing"),
-        "deliveries": [first, second],
-        "labelled_sample": check_label_file(data_root / "labelled_sample.csv"),
+        "deliveries": findings,
+        "labelled_sample": labels,
+        "archives": archives.records,
     }
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", nargs="?", type=Path, default=Path("data"),
-                        help="Parent folder of delivery_1, delivery_2 and the optional labelled_sample.csv")
+                        help="Input folder or ZIP containing delivery_1, delivery_2 and optional reference labels")
     args = parser.parse_args(argv)
     result = check_deliveries(args.root)
     print(json.dumps(result, indent=2, ensure_ascii=False))

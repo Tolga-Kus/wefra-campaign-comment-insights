@@ -25,6 +25,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--origin",default="http://127.0.0.1:8000")
     parser.add_argument("--deadline",type=float,default=90)
+    parser.add_argument("--expect-archive", help="Require a ZIP as the actual delivery source.")
     args=parser.parse_args()
     end=time.monotonic()+args.deadline
     while time.monotonic()<end:
@@ -51,6 +52,11 @@ def main():
     delta = state["data"]["delivery_changes"]
     assert delta["reused"] == 18 and len(delta["changes"]) == 4, delta
     assert state["data"]["automation"]["counts"]["complete"] == 2
+    if args.expect_archive:
+        automation = state["data"]["automation"]
+        assert any(row["name"] == args.expect_archive and row["status"] == "read"
+                   for row in automation["archives"]), automation
+        assert all(row["archive"] == args.expect_archive for row in automation["deliveries"]), automation
     initial = state["data"]["automation"]["backup"]["latest"]
     assert initial["counts"]["delivery_receipts"] == 2 and initial["counts"]["comments"] == 22
     status, progress = request(args.origin, "/api/progress")
