@@ -102,3 +102,7 @@ Codex assisted with a follow-up review. The new tests reproduced three defects o
 - A watcher that changed from test model A to B and back to A skipped both deliveries using A's old receipts. The saved results still belonged to B. Receipts now belong to the currently active processing configuration. A test also interrupts the switch and verifies recovery without new analyses for matching cached inputs.
 - After removal or corruption of the watched reference sample, the saved result could still appear current. The automatic comparison now requires the same reference checksum as the latest valid scan.
 - A new delivery, a correction to delivery 1 or a different model could inherit old replay evidence. Each verified replay now records the exact output CSV and is matched to the current data and model configuration before the final export can pass.
+
+## One-shot intake and recovery in V2.9
+
+The review found that a one-shot scan could return success for a waiting delivery and that saved receipts prevented recovery of a missing working CSV. Added explicit incomplete exit status and checksum-verified local recovery. Added an opt-in automatic repeat for the accepted second delivery. Tests cover ZIP-only intake, restart without duplicate runs and rejection of an older copy after a correction.

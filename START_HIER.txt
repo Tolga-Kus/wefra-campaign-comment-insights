@@ -1,4 +1,4 @@
-Campaign Comment Insights – Version 2.8
+Campaign Comment Insights – Version 2.9
 
 Demo nach einem GitHub-Checkout
 Öffne das Terminal im Projektordner und starte python3 start_demo.py.

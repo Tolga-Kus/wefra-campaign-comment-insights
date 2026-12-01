@@ -6,8 +6,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-from campaign_insights.llm import Classifier
-from campaign_insights.pipeline import run
 from verify_submission import check_submission
 
 ROOT = Path(__file__).resolve().parent
@@ -25,13 +23,8 @@ def main(argv=None):
     watch = [sys.executable, "watch.py", str(EXAMPLES), "--output", str(output),
              "--provider", "demo", "--model", "rules-v1", "--fda", "offline", "--interval", "2"]
 
-    subprocess.run([*watch, "--once"], check=True, cwd=ROOT, env=demo_env)
+    subprocess.run([*watch, "--once", "--prove-replay"], check=True, cwd=ROOT, env=demo_env)
     proof = check_submission(database, output)
-    if proof["delivered"]["replay"] is None:
-        run(EXAMPLES / "delivery_2", database, output, Classifier("demo", "rules-v1"),
-            "offline", max_new_comments=0)
-        subprocess.run([*watch, "--once"], check=True, cwd=ROOT, env=demo_env)
-        proof = check_submission(database, output)
     if proof["status"] != "example" or proof["delivered"]["replay"] is None or proof["csv"]["status"] != "matched":
         raise RuntimeError("The local demo could not verify its unchanged replay and CSV.")
     print(f"Demo report: {output / 'report.html'}", flush=True)

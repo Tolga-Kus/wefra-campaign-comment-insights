@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Process stable CSV folders or ZIP deliveries, with receipts in the database."""
 import argparse
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
@@ -17,14 +17,18 @@ import time
 from campaign_insights.backups import BackupError, FILES, create_backup
 from campaign_insights.db import connect
 from campaign_insights.fda import now
-from campaign_insights.ingest import DataError, delivery_number, digest
+from campaign_insights.ingest import DataError, TABLES, delivery_number, digest
 from campaign_insights.intake import ArchiveInputError, LABELS, inspect_archives, reference_input, resolve_delivery
 from campaign_insights.llm import Classifier, ModelError
 from campaign_insights.locks import BusyPipelineError, pipeline_lock
 from campaign_insights.pipeline import PipelineError, processing_epoch, run
-from campaign_insights.report import FINISHED_RUNS, atomic_text, read_json_object, render_report, report_revision
+from campaign_insights.report import (
+    FINISHED_RUNS, atomic_text, csv_classifications, read_json_object, render_report,
+    report_data, report_revision,
+)
 from evaluate import EVALUATION_VERSION, evaluate
 from main import load_env
+from verify_submission import check_submission
 
 
 class WatchStatus:
@@ -167,12 +171,75 @@ def update_backup(args, db_target, state):
         return {"status": "retry", "latest": latest, "message": message}
 
 
+@contextmanager
+def delivery_snapshot(folder, source):
+    with tempfile.TemporaryDirectory(prefix="campaign-delivery-") as temp:
+        snapshot = Path(temp) / folder.name
+        snapshot.mkdir()
+        for filename, content in source.files.items():
+            (snapshot / filename).write_bytes(content)
+        yield snapshot
+
+
+def restore_missing_csv(target, output):
+    """Rebuild a missing working CSV only if the last finished run proves its bytes."""
+    path = output / "classified_comments.csv"
+    if path.exists():
+        return False
+    with pipeline_lock(target), closing(connect(target)) as conn:
+        if path.exists() or path.is_symlink():
+            return False
+        data = report_data(conn)
+        summary = data["summary"]
+        if summary.get("status") not in FINISHED_RUNS or not summary.get("classified_csv_sha256"):
+            return False
+        content = csv_classifications(data["rows"])
+        if hashlib.sha256(content.encode("utf-8")).hexdigest() != summary["classified_csv_sha256"]:
+            raise PipelineError("Gespeicherter Lauf und Datenbank stimmen nicht überein. CSV bleibt offen.")
+        atomic_text(path, content)
+        return True
+
+
+def prove_replay(args, target, classifier, candidate):
+    """Record an unchanged replay of the exact accepted second delivery, without inference."""
+    if candidate is None:
+        raise PipelineError("Für den Wiederholungsnachweis fehlt eine abgeschlossene Lieferung 2 im Eingang.")
+    folder, source = candidate
+    with closing(connect(target)) as conn:
+        last_second = conn.execute("""SELECT summary_json FROM runs WHERE LOWER(delivery)='delivery_2'
+            ORDER BY id DESC LIMIT 1""").fetchone()
+        last = conn.execute("SELECT id,delivery,summary_json FROM runs ORDER BY id DESC LIMIT 1").fetchone()
+    fingerprint = signature({f"{table}.csv": source.files[f"{table}.csv"] for table in TABLES})
+    if not last_second or json.loads(last_second[0]).get("ingestion", {}).get("input_sha256") != fingerprint:
+        raise PipelineError("Die zweite Lieferung im Eingang stimmt nicht mit dem letzten Import überein.")
+    proof = check_submission(target, args.output)
+    if proof["csv"]["status"] != "matched" or proof["run_status"] not in FINISHED_RUNS:
+        raise PipelineError("Für den Wiederholungsnachweis fehlt ein vollständiger Lauf mit passender CSV.")
+    if proof["delivered"]["replay"]:
+        return proof["delivered"]["replay"]
+    previous = json.loads(last["summary_json"])
+    if last["delivery"].casefold() != "delivery_2" or previous.get("model_config_sha256") != classifier.config_hash or (
+            previous.get("openfda", {}).get("mode") != args.fda):
+        raise PipelineError("Zuerst Lieferung 2 mit derselben Modell- und openFDA-Konfiguration abschließen.")
+    with delivery_snapshot(folder, source) as snapshot:
+        summary = run(snapshot, target, args.output, classifier, args.fda,
+                      max_new_comments=0, expected_previous_run=last["id"])
+    verified = check_submission(target, args.output)
+    replay = verified["delivered"]["replay"]
+    if (replay and replay["id"] == summary["run_id"] and verified["csv"]["status"] == "matched"
+            and summary["classified_csv_sha256"] == proof["csv"]["expected_sha256"]):
+        return replay
+    raise PipelineError("Wiederholungsnachweis ohne neue Analysen konnte nicht erstellt werden.")
+
+
 def scan(args, classifier, db_target, previous, retry, state):
     """Run only stable ready folders and back off when processing fails."""
     config = digest([classifier.config_hash,args.fda])
     deliveries = []
     present = set()
     earlier_unready = None
+    replay_source = None
+    want_replay = getattr(args, "prove_replay", False)
     state.update(phase="scanning", active_delivery=None)
     archives = inspect_archives(args.inbox, state.archive_cache)
     failures = sum(item["status"] == "invalid" for item in archives.records)
@@ -207,6 +274,7 @@ def scan(args, classifier, db_target, previous, retry, state):
             delivery.update(status="missing", missing_files=source.missing)
             if numbered and earlier_unready is None:
                 earlier_unready = folder.name
+            failures += 1
             continue
         fingerprint = signature(source.files)
         retry_key = (key,fingerprint)
@@ -215,6 +283,8 @@ def scan(args, classifier, db_target, previous, retry, state):
         previous[key] = fingerprint
         if numbered and earlier_unready:
             delivery.update(status="waiting_previous", previous_delivery=earlier_unready)
+            if args.once:
+                failures += 1
             continue
         if not stable:
             if numbered:
@@ -238,17 +308,17 @@ def scan(args, classifier, db_target, previous, retry, state):
                 if folder.name.casefold() == "delivery_2" and not first_delivery_imported(conn):
                     delivery.update(status="waiting_previous", previous_delivery="delivery_1")
                     earlier_unready = "delivery_1"
+                    if args.once:
+                        failures += 1
                     continue
                 epoch = processing_epoch(conn, config)
                 if epoch is not None and completed(conn,key,fingerprint,digest([config, epoch])):
                     delivery.update(status="complete")
+                    if want_replay and folder.name.casefold() == "delivery_2":
+                        replay_source = folder, source
                     continue
             state.update(phase="processing", active_delivery=folder.name)
-            with tempfile.TemporaryDirectory(prefix="campaign-delivery-") as temp:
-                snapshot = Path(temp) / folder.name
-                snapshot.mkdir()
-                for filename,content in source.files.items():
-                    (snapshot/filename).write_bytes(content)
+            with delivery_snapshot(folder, source) as snapshot:
                 summary = run(snapshot,db_target,args.output,classifier,args.fda,
                               max_new_comments=args.max_new_comments)
             imported = True
@@ -258,6 +328,8 @@ def scan(args, classifier, db_target, previous, retry, state):
                 save_receipt(conn,key,fingerprint,digest([config, summary["processing_epoch"]]))
             retry.pop(retry_key,None)
             delivery.update(status="complete", run_id=summary["run_id"])
+            if want_replay and folder.name.casefold() == "delivery_2":
+                replay_source = folder, source
             print(json.dumps({"delivery":folder.name,**summary},ensure_ascii=False),flush=True)
         except DataError as exc:
             failures += 1
@@ -280,6 +352,18 @@ def scan(args, classifier, db_target, previous, retry, state):
         del state.invalid_deliveries[key]
     for key in previous.keys() - {name for name, _ in present}:
         del previous[key]
+    repaired = False
+    try:
+        repaired = restore_missing_csv(db_target, args.output)
+    except (BusyPipelineError, OSError, PipelineError, sqlite3.DatabaseError) as exc:
+        print(f"CSV-Wiederherstellung offen: {exc}", file=sys.stderr, flush=True)
+        failures += 1
+    if want_replay and not failures:
+        try:
+            print(json.dumps({"replay": prove_replay(args, db_target, classifier, replay_source)}), flush=True)
+        except (BusyPipelineError, DataError, OSError, PipelineError, sqlite3.DatabaseError) as exc:
+            print(str(exc), file=sys.stderr, flush=True)
+            failures += 1
     state.update(phase="evaluating", active_delivery=None)
     previous_label = state.state["labels"]
     labels = update_reference(args, db_target, archives)
@@ -291,13 +375,15 @@ def scan(args, classifier, db_target, previous, retry, state):
     state.update(phase="attention" if failures or counts["retry"] else "waiting", deliveries=deliveries[-40:],
                  archives=archives.records[-40:],
                  counts=counts, labels=labels, backup=backup, last_scan_at=now())
-    if (any("run_id" in row for row in deliveries) or labels != previous_label
+    if (repaired or want_replay or not (args.output / "report.html").is_file()
+            or any("run_id" in row for row in deliveries) or labels != previous_label
             or backup != previous_backup or state.state["archives"] != previous_archives):
         try:
             with pipeline_lock(db_target), closing(connect(db_target)) as conn:
                 render_report(conn, args.output)
         except (BusyPipelineError, OSError, sqlite3.DatabaseError) as exc:
             print(f"Cannot refresh the standalone report: {exc}", file=sys.stderr, flush=True)
+            failures += 1
     return failures
 
 def main(argv=None):
@@ -316,7 +402,10 @@ def main(argv=None):
     parser.add_argument("--backup-dir", type=Path, default=os.getenv("BACKUP_DIR") or None)
     parser.add_argument("--auto-backup", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--once",action="store_true")
+    parser.add_argument("--prove-replay", action="store_true", help="With --once, verify an unchanged delivery 2 without new analyses.")
     args = parser.parse_args(argv)
+    if args.prove_replay and not args.once:
+        parser.error("--prove-replay requires --once")
     if not args.inbox.is_dir():
         parser.error("Inbox directory does not exist.")
     if not 0.1 <= args.interval <= 3600:

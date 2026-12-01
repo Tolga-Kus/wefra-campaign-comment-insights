@@ -14,6 +14,7 @@ from campaign_insights.db import connect
 from campaign_insights.llm import Classifier
 from check_deliveries import check_deliveries
 from watch import WatchStatus, main as watch_main, scan
+from verify_submission import check_submission
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 
@@ -40,10 +41,11 @@ class ArchiveIntakeTests(unittest.TestCase):
         environment.start()
         self.addCleanup(environment.stop)
 
-    def watch(self, exit_code=0):
+    def watch(self, exit_code=0, *, replay=False):
         with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
             result = watch_main([str(self.inbox), "--once", "--output", str(self.output),
-                                 "--provider", "demo", "--fda", "offline"])
+                                 "--provider", "demo", "--fda", "offline",
+                                 *(["--prove-replay"] if replay else [])])
         self.assertEqual(result, exit_code)
         return json.loads((self.output / "automation.json").read_text(encoding="utf-8"))
 
@@ -70,7 +72,7 @@ class ArchiveIntakeTests(unittest.TestCase):
 
     def test_flat_second_zip_waits_before_first_arrives(self):
         fixture_zip(self.inbox / "delivery_2.ZIP", ("delivery_2",), flat=True)
-        status = self.watch()
+        status = self.watch(exit_code=2)
         self.assertEqual(status["deliveries"][0]["status"], "waiting_previous")
         with closing(connect(self.db)) as conn:
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0], 0)
@@ -78,6 +80,30 @@ class ArchiveIntakeTests(unittest.TestCase):
         status = self.watch()
         self.assertEqual(status["counts"]["complete"], 2)
         self.assertEqual([row["name"] for row in status["deliveries"]], ["delivery_1", "delivery_2"])
+
+    def test_zip_automatically_proves_replay_once(self):
+        fixture_zip(self.inbox / "Campaign_Data.zip")
+        self.watch(replay=True)
+        proof = check_submission(self.db, self.output)
+        self.assertEqual(proof["delivered"]["replay"], {"id": 3, "reused": 22})
+        self.assertEqual(proof["csv"]["status"], "matched")
+        with patch("watch.run", side_effect=AssertionError("unexpected import")):
+            self.watch(replay=True)
+        with closing(connect(self.db)) as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0], 3)
+
+    def test_old_copy_cannot_prove_replay_of_corrected_delivery(self):
+        shutil.copytree(EXAMPLES, self.inbox, dirs_exist_ok=True)
+        path = self.inbox / "delivery_2/comments.csv"
+        original = path.read_bytes()
+        self.watch()
+        path.write_bytes(original + b"\n")
+        self.watch()
+        path.write_bytes(original)
+        with patch("watch.run", side_effect=AssertionError("unexpected import")):
+            status = self.watch(exit_code=2, replay=True)
+        self.assertEqual(status["phase"], "attention")
+        self.assertIsNone(check_submission(self.db, self.output)["delivered"]["replay"])
 
     def test_conflicting_copies_are_visible_and_generate_no_run(self):
         fixture_zip(self.inbox / "Campaign_Data.zip")
@@ -115,8 +141,8 @@ class ArchiveIntakeTests(unittest.TestCase):
         classifier = Classifier("demo", "rules-v1")
         seen, retries = {}, {}
         with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
-            self.assertEqual(scan(args, classifier, self.db, seen, retries, state), 1)
-            self.assertEqual(scan(args, classifier, self.db, seen, retries, state), 1)
+            self.assertGreater(scan(args, classifier, self.db, seen, retries, state), 0)
+            self.assertGreater(scan(args, classifier, self.db, seen, retries, state), 0)
         self.assertEqual(state.state["deliveries"][0]["status"], "invalid")
         with closing(connect(self.db)) as conn:
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0], 1)

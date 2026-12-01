@@ -74,16 +74,16 @@ class WorkflowStatusTests(unittest.TestCase):
         self.output = self.root / "output"
         self.db = self.output / "insights.sqlite"
 
-    def scan(self, model="rules-v1"):
+    def scan(self, model="rules-v1", exit_code=0):
         args = [str(self.inbox), "--output", str(self.output), "--provider", "demo", "--model", model,
                 "--fda", "offline", "--once"]
         with patch("builtins.print"), patch.dict("os.environ", {"DATABASE_URL":""}):
-            self.assertEqual(watch_main(args), 0)
+            self.assertEqual(watch_main(args), exit_code)
         return json.loads((self.output / "automation.json").read_text(encoding="utf-8"))
 
     def test_following_numbered_delivery_waits_for_missing_files(self):
         (self.inbox / "delivery_1" / "comments.csv").unlink()
-        status = self.scan()
+        status = self.scan(exit_code=2)
         first, second = status["deliveries"]
         self.assertEqual(first["missing_files"], ["comments.csv"])
         self.assertEqual(second["status"], "waiting_previous")
@@ -98,7 +98,7 @@ class WorkflowStatusTests(unittest.TestCase):
         first = self.inbox / "delivery_1"
         archived = self.root / "archived"
         first.rename(archived)
-        status = self.scan()
+        status = self.scan(exit_code=2)
         self.assertEqual(status["deliveries"][0]["previous_delivery"], "delivery_1")
         with closing(connect(self.db)) as conn:
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0], 0)
@@ -129,6 +129,20 @@ class WorkflowStatusTests(unittest.TestCase):
         self.assertIn('"labelled":1', (self.output / "report.html").read_text(encoding="utf-8"))
         with closing(connect(self.db)) as conn:
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0], 2)
+
+    def test_watcher_recovers_missing_csv_without_reprocessing(self):
+        self.scan()
+        csv_path = self.output / "classified_comments.csv"
+        original = csv_path.read_bytes()
+        csv_path.unlink()
+        (self.output / "report.html").unlink()
+        with patch("watch.run", side_effect=AssertionError("unexpected import")):
+            self.assertEqual(self.scan()["counts"]["complete"], 2)
+        self.assertEqual(csv_path.read_bytes(), original)
+        self.assertTrue((self.output / "report.html").is_file())
+        csv_path.write_text("manual edit", encoding="utf-8")
+        self.scan()
+        self.assertEqual(csv_path.read_text(encoding="utf-8"), "manual edit")
 
     def test_removed_or_invalid_reference_is_only_a_saved_comparison(self):
         self.assertEqual(self.scan()["labels"]["status"], "ready")

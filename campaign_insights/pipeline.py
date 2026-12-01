@@ -96,24 +96,29 @@ def classify_comments(conn,classifier,progress=None,max_consecutive_errors=3,
     return stats
 
 def run(folder,db_path,output_dir,classifier=None,fda_mode="live",progress=None,
-        max_new_comments=None):
+        max_new_comments=None, *, expected_previous_run=None):
     """Serialize writers while allowing the report and review API to read the database."""
     if max_new_comments is not None and (type(max_new_comments) is not int or max_new_comments < 0):
         raise PipelineError("The new-comment limit must be a non-negative integer.")
     try:
         with pipeline_lock(db_path):
             return _run_locked(folder,db_path,output_dir,classifier,fda_mode,progress,
-                               max_new_comments)
+                               max_new_comments,expected_previous_run)
     except BusyPipelineError as exc:
         raise PipelineError(str(exc)) from exc
 
-def _run_locked(folder,db_path,output_dir,classifier,fda_mode,progress,max_new_comments):
+def _run_locked(folder,db_path,output_dir,classifier,fda_mode,progress,max_new_comments,expected_previous_run):
     from .report import export_results,render_report
     folder=Path(folder).resolve()
     if not folder.is_dir():
         raise PipelineError(f"Delivery directory does not exist: {folder}")
     classifier=classifier or Classifier()
     conn=connect(db_path)
+    if expected_previous_run is not None:
+        latest = conn.execute("SELECT id FROM runs ORDER BY id DESC LIMIT 1").fetchone()
+        if latest is None or latest[0] != expected_previous_run:
+            conn.close()
+            raise PipelineError("Der Datenstand hat sich geändert. Wiederholungsprüfung erneut starten.")
     kind="synthetic" if (folder/".synthetic").is_file() else "supplied"
     old=conn.execute("SELECT value FROM settings WHERE key='dataset_kind'").fetchone()
     if old and old[0]!=kind:

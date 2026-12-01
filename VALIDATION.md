@@ -1,5 +1,9 @@
 # Verification record
 
+## V2.9 | Intake automation
+
+Tests cover incomplete one-shot scans, checksum-backed CSV recovery without reimport, and preservation of a manually changed CSV. A ZIP-only inbox can produce and reuse the replay proof. An older copy of delivery 2 cannot certify a corrected import. The unchanged scale check reused all 3,100 example classifications. WEFRA originals and full browser and Docker checks are still pending.
+
 ## V2.8 | Current-state checks
 
 | Check | Observed result |
