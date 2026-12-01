@@ -79,3 +79,9 @@ The previous watcher only saw an earlier delivery when its folder existed. Revie
 ## Intake and review flow in V2.5
 
 The existing watcher skipped ZIP documents and retried invalid CSVs like transient processing failures. The new workflow reads known archive slots directly, reports conflicting copies and waits for changed bytes after a structural error. Its regression tests run the same imports from loose folders and from the supported archive layouts. The overview links directly to the first open case. Change records open the exact analysis version they reference, so a later revision does not alter the evidence for an earlier import.
+
+## Replay verification in V2.6
+
+Codex assisted with two reproducible corrections during the synthetic rehearsal. Appending a blank line to `posts.csv` produced zero new analyses, but the original hand-in check accepted the changed input as a replay of the preceding file. The import now records the fingerprint of the exact four CSVs it parsed. The check compares that and the model configuration for successive delivery-2 runs.
+
+A second test put conflicting versions of the same comment at the same edit timestamp in delivery 2. The duplicate briefly changed the stored text during the import and deleted its cached classification, so the same delivery attempted an unnecessary analysis. Invalidation now compares the final comment text and language against the previous stored values inside the import transaction. The test verifies an identical export, zero new analyses and two historical versions for the edited comment.

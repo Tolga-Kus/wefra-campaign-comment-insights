@@ -51,7 +51,7 @@ PURPOSES = {
     "update_reference": "Vergleicht die Referenzlabels neu, wenn sich der letzte fertige Lauf oder die Referenzdatei ändert.",
     "delivery_order": "Sortiert nummerierte Lieferungen nach ihrer Zahl.",
     "first_delivery_imported": "Prüft anhand der Datenbank, ob Lieferung 1 schon verarbeitet wurde.",
-    "delivery_evidence": "Findet zwei ordnungsgemäße Läufe und eine Wiederholung ohne neue Analysen.",
+    "delivery_evidence": "Prüft die Importreihenfolge und vergleicht Dateifingerabdruck, Modellkonfiguration und neue Analysen für die Wiederholung.",
     "check_result_csv": "Vergleicht die fünf Felder der gespeicherten CSV mit dem aktuellen Datenbankstand.",
     "submission_check": "Prüft Herkunft, Import, Analyse, openFDA und Ergebnisdatei anhand lokaler Nachweise.",
     "check_submission": "Liest einen gespeicherten Stand für den Abgabecheck im Terminal.",

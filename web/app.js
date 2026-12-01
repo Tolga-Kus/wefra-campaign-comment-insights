@@ -699,7 +699,7 @@ function renderSubmission() {
     ["Lieferung 2",delivered.second ? "Nach Lieferung 1 verarbeitet in Lauf "+delivered.second :
       "Geordneter Importnachweis fehlt",delivered.second],
     ["Wiederholung",delivered.replay ? "0 neue Analysen · "+fmt.format(delivered.replay.reused)+
-      " wiederverwendet in Lauf "+delivered.replay.id : "Wiederholung mit unveränderten Modelleingaben steht aus",delivered.replay],
+      " wiederverwendet in Lauf "+delivered.replay.id : "Wiederholung mit denselben vier CSV-Dateien steht aus",delivered.replay],
     ["Ergebnis-CSV",csvStatus[csv.status],csv.status === "matched" && csv.records > 0],
     ["Sprachmodell",fmt.format(model.real)+" von "+fmt.format(model.total)+" durch ein Sprachmodell analysiert"+
       (model.demo ? " · "+fmt.format(model.demo)+" mit Demoregeln" : ""),model.total > 0 && model.real === model.total],

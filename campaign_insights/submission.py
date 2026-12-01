@@ -8,8 +8,9 @@ from .report import COLUMNS, FINISHED_RUNS, csv_classifications
 
 
 def delivery_evidence(conn, origin):
-    """Find ordered delivery runs and a zero-analyses replay in retained history."""
+    """Find ordered runs and prove a replay of the same four CSVs and model configuration."""
     first = second = replay = None
+    second_input = None
     acceptable = {"complete"} if origin == "supplied" else FINISHED_RUNS
     runs = conn.execute("""SELECT id, delivery, status, summary_json FROM runs
         WHERE LOWER(delivery) IN ('delivery_1','delivery_2') ORDER BY id""")
@@ -20,15 +21,15 @@ def delivery_evidence(conn, origin):
             if first is None:
                 first = row["id"]
         elif first is not None:
-            if second is None:
+            summary = json.loads(row["summary_json"])
+            stats = summary.get("classification", {})
+            run_input = (summary.get("ingestion", {}).get("input_sha256"), summary.get("model_config_sha256"))
+            if second is None or run_input != second_input or stats.get("attempted"):
                 second = row["id"]
-            else:
-                stats = json.loads(row["summary_json"]).get("classification", {})
-                if stats.get("attempted") == 0 and not stats.get("failures") and stats.get("cache_hits"):
-                    replay = {"id": row["id"], "reused": stats["cache_hits"]}
-                elif stats.get("attempted"):
-                    second = row["id"]
-                    replay = None
+                second_input = run_input
+                replay = None
+            elif all(run_input) and stats.get("attempted") == 0 and stats.get("failures") == 0 and stats.get("cache_hits"):
+                replay = {"id": row["id"], "reused": stats["cache_hits"]}
     return {"first": first, "second": second, "replay": replay}
 
 

@@ -72,6 +72,51 @@ class SubmissionTests(unittest.TestCase):
         self.assertEqual(gate["csv"]["status"], "matched")
         self.assertIsNone(gate["delivered"]["replay"])
 
+    def test_zero_new_analyses_do_not_prove_identical_delivery_bytes(self):
+        fixtures = self.output.parent / "fixtures"
+        shutil.copytree(EXAMPLES, fixtures)
+        run(fixtures / "delivery_1", self.db, self.output, self.model, "offline")
+        second = fixtures / "delivery_2"
+        run(second, self.db, self.output, self.model, "offline")
+
+        posts = second / "posts.csv"
+        posts.write_bytes(posts.read_bytes() + b"\n")
+        changed = run(second, self.db, self.output, self.model, "offline")
+        self.assertEqual(changed["classification"]["attempted"], 0)
+        gate = check_submission(self.db, self.output)
+        self.assertEqual(gate["delivered"]["second"], changed["run_id"])
+        self.assertIsNone(gate["delivered"]["replay"])
+
+        repeated = run(second, self.db, self.output, self.model, "offline")
+        gate = check_submission(self.db, self.output)
+        self.assertEqual(gate["delivered"]["replay"], {"id": repeated["run_id"], "reused": 22})
+
+    def test_conflicting_duplicates_do_not_invalidate_the_unchanged_final_comment(self):
+        fixtures = self.output.parent / "fixtures"
+        shutil.copytree(EXAMPLES, fixtures)
+        second = fixtures / "delivery_2"
+        comments = second / "comments.csv"
+        # Two variants with the same edit timestamp. The last row is authoritative.
+        rows = comments.read_bytes().splitlines(keepends=True)
+        earlier_version = rows[1].replace(b"Herzrasen", b"Bauchschmerzen")
+        self.assertNotEqual(earlier_version, rows[1])
+        comments.write_bytes(b"".join([rows[0], earlier_version, *rows[1:]]))
+
+        run(fixtures / "delivery_1", self.db, self.output, self.model, "offline")
+        run(second, self.db, self.output, self.model, "offline")
+        first_export = (self.output / "classified_comments.csv").read_bytes()
+        repeated = run(second, self.db, self.output, self.model, "offline")
+
+        self.assertEqual(repeated["classification"]["attempted"], 0)
+        self.assertEqual(repeated["classification"]["cache_hits"], 22)
+        self.assertEqual((self.output / "classified_comments.csv").read_bytes(), first_export)
+        with closing(connect(self.db)) as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM comments").fetchone()[0], 22)
+            versions = conn.execute(
+                "SELECT COUNT(*) FROM classification_versions WHERE comment_id='c001'"
+            ).fetchone()[0]
+        self.assertEqual(versions, 2)
+
     def test_label_breakdown_accounts_for_language_and_reference_safety_misses(self):
         for folder in ("delivery_1", "delivery_2"):
             run(EXAMPLES / folder, self.db, self.output, self.model, "offline")

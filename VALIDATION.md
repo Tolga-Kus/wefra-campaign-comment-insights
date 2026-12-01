@@ -1,5 +1,20 @@
 # Verification record
 
+## V2.6 | Replay rehearsal and hand-in proof
+
+| Check | Observed result |
+| --- | --- |
+| Fresh CLI rehearsal | Both synthetic deliveries were imported in a fresh SQLite database. Delivery 1 analysed 20 comments. Delivery 2 analysed 4 and reused 18. The byte-identical repeat reused 22 with zero new analyses. |
+| Output | The required five-column CSV contained 22 unique comment IDs. The CSV before and after the replay was byte-identical and matched the database. SQLite integrity and foreign-key checks passed. |
+| Human review | The example `c011` kept its missing source post ID and was reviewable in delivery 1. Delivery 2 supplied its post and product context. The prior review stayed in history and the case reopened for the new version. |
+| False replay evidence | A changed CSV with no new model inputs was recorded as a new baseline. Its next byte-identical run supplied replay evidence. |
+| Conflicting duplicate | Two variants with the same edit timestamp settled to the same final comment during replay. The existing analysis was reused and no extra comment or analysis version was created. |
+| Regression suite and scale | 65 tests passed. An unchanged 3,100-comment synthetic replay reused every result. |
+| Saved live evidence | The packaged synthetic snapshot retained 22 earlier Qwen classifications and three earlier openFDA lookups. A cached rehearsal reused all of them. The current CLI rehearsal used demo rules and made no new network requests. |
+| Local HTTP | The report, health check, state response and exact CSV download passed on the updated local server. JavaScript syntax passed. |
+
+The numeric evidence is in `validation/rehearsal-v26.json`. The final original-data run and the optional WEFRA label comparison remain pending. The Compose and full browser checks below were run on V2.5. The V2.6 browser runner could not start a Chromium executable in this environment.
+
 ## V2.5 | ZIP intake and reviewer workflow
 
 | Check | Observed result |

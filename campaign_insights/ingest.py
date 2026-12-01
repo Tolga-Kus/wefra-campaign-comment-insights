@@ -46,17 +46,25 @@ def issue(conn, run_id, entity, number, ident, kind, detail):
     conn.execute("INSERT INTO data_issues(run_id,entity,row_number,record_id,issue,detail) VALUES(?,?,?,?,?,?)",
                  (run_id,entity,number,ident,kind,detail))
 
-def read_csv(path: Path, return_headers=False):
+def required_bytes(path: Path) -> bytes:
     if not path.is_file():
         raise DataError(f"Missing required input file: {path}")
-    content = path.read_bytes()
+    return path.read_bytes()
+
+
+def read_csv(path: Path, return_headers=False):
+    names, rows = parse_csv(required_bytes(path), path.name)
+    return (names, rows) if return_headers else rows
+
+
+def parse_csv(content: bytes, filename: str):
     try:
         text = content.decode("utf-8-sig")
     except UnicodeDecodeError:
         try:
             text = content.decode("cp1252")
         except UnicodeDecodeError as exc:
-            raise DataError(f"Unsupported text encoding in {path.name}; use UTF-8.") from exc
+            raise DataError(f"Unsupported text encoding in {filename}; use UTF-8.") from exc
     stream = io.StringIO(text, newline="")
     sniffer = csv.Sniffer()
     header = stream.readline()
@@ -75,20 +83,20 @@ def read_csv(path: Path, return_headers=False):
     result = []
     try:
         if not reader.fieldnames:
-            raise DataError(f"No header row in {path.name}")
+            raise DataError(f"No header row in {filename}")
         names = [clean(n).lower() for n in reader.fieldnames]
         if len(names) != len(set(names)):
-            raise DataError(f"Duplicate column names in {path.name}")
+            raise DataError(f"Duplicate column names in {filename}")
         reader.fieldnames = names
         for row in reader:
             if None in row:
-                raise DataError(f"Too many columns in {path.name}, line {reader.line_num}")
+                raise DataError(f"Too many columns in {filename}, line {reader.line_num}")
             if not any(clean(v) for v in row.values()):
                 continue
             result.append((reader.line_num, row))
     except csv.Error as exc:
-        raise DataError(f"Malformed CSV in {path.name}: {exc}") from exc
-    return (names, result) if return_headers else result
+        raise DataError(f"Malformed CSV in {filename}: {exc}") from exc
+    return names, result
 
 def normalise(table: str, row: dict) -> tuple[dict, list[tuple[str,str]]]:
     out, problems = {}, []
@@ -126,7 +134,12 @@ def normalise(table: str, row: dict) -> tuple[dict, list[tuple[str,str]]]:
 def ingest(conn, folder: str | Path, run_id: int) -> dict:
     folder = Path(folder)
     # Validate all four files and headers before the first database mutation.
-    loaded = {t:read_csv(folder / f"{t}.csv", return_headers=True) for t in TABLES}
+    loaded, file_hashes = {}, {}
+    for table in TABLES:
+        filename = f"{table}.csv"
+        content = required_bytes(folder / filename)
+        loaded[table] = parse_csv(content, filename)
+        file_hashes[filename] = hashlib.sha256(content).hexdigest()
     deliveries = {t:loaded[t][1] for t in TABLES}
     for table, rows in deliveries.items():
         headers = set(loaded[table][0])
@@ -137,7 +150,9 @@ def ingest(conn, folder: str | Path, run_id: int) -> dict:
         for field in required:
             if not headers.intersection(ALIASES[table][field]):
                 raise DataError(f"{table}.csv missing column for {field}; supported: {ALIASES[table][field]}")
-    stats = {"inserted":0,"updated":0,"unchanged":0,"stale_ignored":0,"rejected_rows":0}
+    stats = {"inserted":0,"updated":0,"unchanged":0,"stale_ignored":0,"rejected_rows":0,
+             "input_sha256":digest(file_hashes)}
+    previous_comment_inputs = {}
     with conn:
         for table in TABLES:
             seen = set()
@@ -169,13 +184,19 @@ def ingest(conn, folder: str | Path, run_id: int) -> dict:
                         stats["unchanged"] += 1
                         continue
                     if table=="comments" and (existing["text"] != row["text"] or existing["language"] != row["language"]):
-                        conn.execute("DELETE FROM classifications WHERE comment_id=?",(ident,))
+                        previous_comment_inputs.setdefault(ident, (existing["text"], existing["language"]))
                     stats["updated"] += 1
                 else:
                     stats["inserted"] += 1
                 columns = list(row)
                 updates = ",".join(f"{c}=excluded.{c}" for c in columns if c!="id")
                 conn.execute(f"INSERT INTO {table}({','.join(columns)}) VALUES({','.join('?' for _ in columns)}) ON CONFLICT(id) DO UPDATE SET {updates}",tuple(row.values()))
+        # A duplicate may temporarily change a comment before restoring its original content.
+        # Invalidate only when the final text or language actually differs after the import.
+        for ident, (text, language) in previous_comment_inputs.items():
+            conn.execute("""DELETE FROM classifications WHERE comment_id=? AND EXISTS (
+                SELECT 1 FROM comments WHERE id=? AND (text<>? OR language<>?))""",
+                (ident, ident, text, language))
         # Keep original foreign IDs even when a parent is absent; relink on later deliveries.
         for table,foreign,parent in (("campaigns","product","products"),("posts","campaign","campaigns"),("comments","post","posts")):
             conn.execute(f"UPDATE {table} SET {foreign}_id=(SELECT id FROM {parent} WHERE id={table}.source_{foreign}_id)")

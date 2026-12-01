@@ -123,7 +123,8 @@ def _run_locked(folder,db_path,output_dir,classifier,fda_mode,progress,max_new_c
             details.update(fda)
         errors=classification["failures"] or fda["failures"] or fda["missing_ingredients"] or ingestion["rejected_rows"]
         status="incomplete" if errors else "demo" if classifier.provider=="demo" else "offline" if fda_mode=="offline" else "complete"
-        summary={"run_id":run_id,"status":status,"dataset_kind":kind,"ingestion":ingestion,"classification":classification,"openfda":fda}
+        summary={"run_id":run_id,"status":status,"dataset_kind":kind,"ingestion":ingestion,
+                 "model_config_sha256":classifier.config_hash,"classification":classification,"openfda":fda}
         with traced_step(conn,run_id,"csv_export"):
             export_results(conn,output_dir)
         with conn:

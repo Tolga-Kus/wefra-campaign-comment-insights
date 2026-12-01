@@ -1,4 +1,4 @@
-Campaign Comment Insights – Version 2.5
+Campaign Comment Insights – Version 2.6
 
 1. Öffne output/report.html im Browser.
 2. Wähle auf der Übersicht „Nächsten Fall prüfen“. Kommentar, Markierung und Prüfhistorie sind im selben Fenster.
@@ -13,6 +13,7 @@ Für die arbeitende Demo öffne Terminal im Projektordner und starte python3 sta
 Öffne anschließend http://127.0.0.1:8000. Der Ordnerwächter importiert beide Beispiele.
 Mit python3 verify_submission.py --demo prüfst du beide Lieferungen und die
 Wiederholung einmal vollständig in einer temporären Datenbank.
+Für deinen Bewerbungstermin findest du die 90-Sekunden-Demo in CODE_VERSTEHEN_DE.md.
 
 Für eigene Lieferungen erkennt der Ordnerwächter CSV-Ordner und ZIP-Dateien im
 Eingang. Die ZIP-Datei kann die beiden Ordner delivery_1 und delivery_2

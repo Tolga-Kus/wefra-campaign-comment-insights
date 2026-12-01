@@ -125,6 +125,12 @@ These observations describe the supplied **synthetic fixtures**, not missing emp
 
 **Answer to the brief's orphan-post question:** We keep those comments, analyse them with the context available, and include them in human review with the original post ID visible. They are not deleted and are not assigned to an invented product. A later delivery can repair the relationship. A changed semantic product context triggers fresh classification.
 
+### Observations from the synthetic rehearsal
+
+Delivery 1 contained one duplicate ID, one comment ID padded with spaces, one empty comment with an invalid timestamp, and one comment whose post was absent. The orphan `c011` kept its source post ID and stayed available for review. Delivery 2 supplied the missing post, reducing the unresolved count from one to zero. The change in product context triggered a new analysis and made the previous review decision historical. The duplicate-ID test also covers two conflicting rows with the same timestamp whose final text remains unchanged on replay.
+
+Delivery 2 changed `c001` from a positive efficacy comment to an explicit possible side effect. Two comments were new. Together with `c011`, this gave four new analyses and 18 reused results. The byte-identical replay reused all 22 results, and the five-column CSV was identical. See [VALIDATION.md](VALIDATION.md) for the offline rehearsal and separately recorded model/openFDA results. Add original-data findings here after the CSVs arrive.
+
 ## LLM analysis and safety
 
 The prompt is in prompts/classify.txt. Every new or semantically changed comment is sent to the selected real LLM in normal mode. Results must contain exactly topic, sentiment, side_effect_flag and reason, with strict enums and an actual JSON boolean. Topic and safety flag are made consistent.
@@ -142,6 +148,7 @@ If the model is unavailable or returns invalid output, the result is explicitly 
 - A separate configuration hash covers provider, endpoint, model, prompt and safety-rule version.
 - Unchanged input and configuration with a successful stored result: zero new LLM call.
 - New or changed comment/semantic context: classify again. Changes only to unrelated metadata do not spend a model call.
+- The import records a fingerprint of the four CSV files as read. The hand-in check uses it and the model configuration fingerprint to distinguish an identical replay from a changed file that happens to require no new analysis. History from before this check can still document past imports.
 - Changing the model or prompt deliberately invalidates previous classifications; this prevents mixed, unexplained results.
 - Each classification commits separately so an interrupted run can resume. An OS lock on SQLite or a session advisory lock on PostgreSQL prevents overlapping ingestion and analysis for the same database. CSV and HTML outputs are replaced atomically.
 - Deliveries are upserts, not full deletion snapshots: absent IDs do not delete historic comments.
@@ -303,7 +310,7 @@ python3 main.py data/delivery_2 --output output/original
 python3 verify_submission.py --output output/original
 ```
 
-The last command checks the saved analysis, openFDA lookups, ordered imports, zero-new-analysis replay and exact saved CSV. It returns 2 if the technical evidence is incomplete. If supplied, use the optional labels command from Bonus A. **Abgabecheck** shows the same local evidence, including which data was used. GitHub access needs to be checked with the intended reviewer separately.
+The last command checks the saved analysis, openFDA lookups, ordered imports, a replay with the same four CSVs and model configuration, and the exact saved CSV. It returns 2 if the technical evidence is incomplete. If supplied, use the optional labels command from Bonus A. **Abgabecheck** shows the same local evidence, including which data was used. GitHub access needs to be checked with the intended reviewer separately. The `output/` directory is ignored by Git. Confirm how the intended reviewer will obtain the final five-column `classified_comments.csv` before hand-in.
 
 To recover that history from the package:
 

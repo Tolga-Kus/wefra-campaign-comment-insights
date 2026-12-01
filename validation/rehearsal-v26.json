@@ -1,0 +1,100 @@
+{
+  "date": "2026-12-01",
+  "original_wefra_data": "missing",
+  "offline_rehearsal": {
+    "dataset": "synthetic",
+    "runs": [
+      {
+        "id": 1,
+        "analyses": 20,
+        "reused": 0,
+        "orphans": 1
+      },
+      {
+        "id": 2,
+        "analyses": 4,
+        "reused": 18,
+        "orphans": 0
+      },
+      {
+        "id": 3,
+        "analyses": 0,
+        "reused": 22,
+        "orphans": 0
+      }
+    ],
+    "same_input_sha256": true,
+    "export": {
+      "columns": [
+        "comment_id",
+        "topic",
+        "sentiment",
+        "side_effect_flag",
+        "reason"
+      ],
+      "unique_comments": 22,
+      "sha256": "f73417de1227506289d8820d9465b81541b31219f9cab84869d880a2ea0123fd",
+      "replay_identical": true
+    },
+    "review_open": 12,
+    "reopened_after_context_change": "c011",
+    "changes": [
+      {
+        "comment_id": "c001",
+        "version_id": 21,
+        "reason": "edited",
+        "status": "demo"
+      },
+      {
+        "comment_id": "c011",
+        "version_id": 22,
+        "reason": "context",
+        "status": "demo"
+      },
+      {
+        "comment_id": "c021",
+        "version_id": 23,
+        "reason": "new",
+        "status": "demo"
+      },
+      {
+        "comment_id": "c022",
+        "version_id": 24,
+        "reason": "new",
+        "status": "demo"
+      }
+    ],
+    "labelled": {
+      "labelled": 20,
+      "scored": 19,
+      "exact_match": 12,
+      "safety_false_negatives": 0
+    },
+    "integrity_check": "ok",
+    "foreign_key_check": "ok"
+  },
+  "regression_suite": {
+    "passed": 65
+  },
+  "local_http": {
+    "health": "ok",
+    "report": "ok",
+    "state": "ok",
+    "csv_download": "byte-identical"
+  },
+  "scale": {
+    "dataset": "synthetic deterministic",
+    "comments": 3100,
+    "repeat_new": 0,
+    "repeat_reused": 3100
+  },
+  "packaged_snapshot": {
+    "origin": "synthetic",
+    "earlier_model": "ollama/qwen2.5:1.5b",
+    "stored_model_classifications": 22,
+    "stored_openfda_lookups": 3,
+    "current_replay_new_model_calls": 0,
+    "current_replay_reused": 22,
+    "current_live_requests": false
+  }
+}

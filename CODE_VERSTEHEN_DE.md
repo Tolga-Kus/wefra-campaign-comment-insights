@@ -45,6 +45,8 @@ In ingest.py wird mit INSERT ... ON CONFLICT ... DO UPDATE gearbeitet. Das bedeu
 
 Der Hash für die KI umfasst den Kommentar und den relevanten Produktkontext. Ein neuer Lieferordner allein ist kein Grund für einen erneuten KI-Aufruf.
 
+Für den **Abgabecheck** gibt es zusätzlich einen Fingerabdruck der vier CSV-Dateien. Damit können wir eine echte Wiederholung belegen, auch wenn eine Änderung wie eine zusätzliche Leerzeile die KI-Eingaben gar nicht verändert. Steht ein Kommentar zweimal im Export, vergleichen wir am Ende den tatsächlich gespeicherten Text mit dem früheren Text. Eine vorübergehende Änderung während des Imports löst dadurch keinen überflüssigen Aufruf aus.
+
 ## Was passiert bei einem Fehler?
 
 - Fehlt der Post, bleibt der Kommentar mit seiner ursprünglichen Post-ID erhalten. Er erscheint zur menschlichen Prüfung.
@@ -106,15 +108,15 @@ Unter **Sicherungen** siehst du, wie viele Kommentare und Prüfentscheidungen de
 | Warum ist eine Bewertung nur ein Hinweis? | Zeige den Originaltext, den markierten Ausdruck und die Modellbegründung. Entscheide dann selbst, ob der Fall zur Fachprüfung gehört. |
 | Welche Pluspunkte sind eingebaut? | Vergleich mit Referenzlabels, automatischer Ordnerwächter und lokaler Docker-Start mit PostgreSQL. |
 
-### So kannst du das in drei Minuten erklären
+### So führst du in 90 Sekunden durch die Demo
 
 „Ich habe die Aufgabe mit KI-Unterstützung in einzelne Schritte zerlegt. Die Anwendung liest vier CSV-Dateien ein, verbindet sie und zeigt in der Prüfliste, welche Kommentare ein Mensch ansehen sollte.“
 
-1. Zeige c001. Erkläre, was sich am Text geändert hat und warum die Analyse wiederholt wurde.
-2. Öffne unter **Lieferungen** die Änderungen aus Lieferung 2. Zwei Kommentare kamen dazu. Bei c001 änderte sich der Text. Ein bereits bekannter Kommentar bekam nachträglich seinen Produktkontext. Die übrigen 18 Ergebnisse wurden übernommen.
-3. Öffne eine Codezeile in der Prüffunktion. Erkläre, warum die menschliche Entscheidung an die angezeigte Version gebunden ist.
-4. Öffne den Modellvergleich. Nenne die Größe und Herkunft der Stichprobe. Erkläre, warum die Ergebnisse mit den Originaldaten geprüft werden müssen.
-5. Öffne den **Abgabecheck**. Zeige die fünf Spalten der Ergebnisdatei und erkläre, warum beim Wiederholen keine neuen Analysen anfallen.
+1. Öffne **Übersicht → Änderungen ansehen → c001**. Zeige den Wechsel von „Hilft mir beim Einschlafen“ zu „Jetzt habe ich nach der Einnahme Herzrasen“. Das erklärt, warum eine neue Analyse und eine menschliche Prüfung folgen.
+2. Öffne `c011` in derselben Liste. In Lieferung 1 fehlte sein Post. Der Kommentar blieb in der Prüfliste. Lieferung 2 lieferte den Post nach und änderte so den Kontext, den die KI sah. Frühere Prüfeinträge gehören zur alten Analyseversion.
+3. Öffne **Abgabecheck**. In der Demo wurden bei Lieferung 2 vier Kommentare neu analysiert und 18 Ergebnisse wiederverwendet. Bei identischen Dateien und derselben Modellkonfiguration wurden alle 22 Ergebnisse wiederverwendet. Zeige anschließend die fünf Felder in `output/classified_comments.csv`.
+
+Für eine Nachfrage zur KI öffne **Modellvergleich**. Der gespeicherte lokale Modelltest stimmte in 14 von 19 bewertbaren, selbst erstellten Beispielen exakt mit den Referenzlabels überein. Das Label für die ältere Fassung von `c001` wurde getrennt ausgewiesen. Für eine Bewertung mit WEFRA-Referenzen brauchen wir deren Stichprobe.
 
 ### Dateien prüfen, bevor du die KI startest
 
