@@ -21,7 +21,7 @@ from campaign_insights.ingest import DataError, delivery_number, digest
 from campaign_insights.intake import ArchiveInputError, LABELS, inspect_archives, reference_input, resolve_delivery
 from campaign_insights.llm import Classifier, ModelError
 from campaign_insights.locks import BusyPipelineError, pipeline_lock
-from campaign_insights.pipeline import PipelineError, run
+from campaign_insights.pipeline import PipelineError, processing_epoch, run
 from campaign_insights.report import FINISHED_RUNS, atomic_text, read_json_object, render_report, report_revision
 from evaluate import EVALUATION_VERSION, evaluate
 from main import load_env
@@ -130,7 +130,7 @@ def update_reference(args, db_target, archives):
             atomic_text(path, json.dumps(cached, ensure_ascii=False, indent=2) + "\n")
         return {"status": "ready" if cached["labelled"] else "empty", "name": LABELS,
                 "evaluated_run_id": cached["evaluated_run_id"], "evaluated_at": cached["evaluated_at"],
-                "labelled": cached["labelled"], "scored": cached["scored"]}
+                "label_sha256": checksum, "labelled": cached["labelled"], "scored": cached["scored"]}
     except (OSError, ValueError, sqlite3.DatabaseError) as exc:
         return {"status": "invalid", "name": LABELS, "message": str(exc)[:240]}
 
@@ -239,7 +239,8 @@ def scan(args, classifier, db_target, previous, retry, state):
                     delivery.update(status="waiting_previous", previous_delivery="delivery_1")
                     earlier_unready = "delivery_1"
                     continue
-                if completed(conn,key,fingerprint,config):
+                epoch = processing_epoch(conn, config)
+                if epoch is not None and completed(conn,key,fingerprint,digest([config, epoch])):
                     delivery.update(status="complete")
                     continue
             state.update(phase="processing", active_delivery=folder.name)
@@ -254,7 +255,7 @@ def scan(args, classifier, db_target, previous, retry, state):
             if summary["status"] == "incomplete":
                 raise PipelineError("Analyse oder openFDA-Abruf noch offen.")
             with closing(connect(db_target)) as conn:
-                save_receipt(conn,key,fingerprint,config)
+                save_receipt(conn,key,fingerprint,digest([config, summary["processing_epoch"]]))
             retry.pop(retry_key,None)
             delivery.update(status="complete", run_id=summary["run_id"])
             print(json.dumps({"delivery":folder.name,**summary},ensure_ascii=False),flush=True)

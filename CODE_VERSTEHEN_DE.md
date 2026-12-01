@@ -45,7 +45,7 @@ In ingest.py wird mit INSERT ... ON CONFLICT ... DO UPDATE gearbeitet. Das bedeu
 
 Der Hash für die KI umfasst den Kommentar und den relevanten Produktkontext. Ein neuer Lieferordner allein ist kein Grund für einen erneuten KI-Aufruf.
 
-Für den **Abgabecheck** gibt es zusätzlich einen Fingerabdruck der vier CSV-Dateien. Damit können wir eine echte Wiederholung belegen, auch wenn eine Änderung wie eine zusätzliche Leerzeile die KI-Eingaben gar nicht verändert. Steht ein Kommentar zweimal im Export, vergleichen wir am Ende den tatsächlich gespeicherten Text mit dem früheren Text. Eine vorübergehende Änderung während des Imports löst dadurch keinen überflüssigen Aufruf aus.
+Für den **Abgabecheck** gibt es Fingerabdrücke für die vier Eingabedateien und die fertige Ergebnis-CSV. Beides wird mit dem aktiven Modellstand verbunden. Wenn sich die erste Lieferung, die Ergebnisdatei oder das Modell ändert, braucht die Abgabe einen neuen Nachweis. Steht ein Kommentar zweimal im Export, vergleichen wir am Ende den tatsächlich gespeicherten Text mit dem früheren Text. Eine vorübergehende Änderung während des Imports löst dadurch keinen überflüssigen Aufruf aus.
 
 ## Was passiert bei einem Fehler?
 

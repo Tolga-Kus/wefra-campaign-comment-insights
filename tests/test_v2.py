@@ -74,8 +74,9 @@ class WorkflowStatusTests(unittest.TestCase):
         self.output = self.root / "output"
         self.db = self.output / "insights.sqlite"
 
-    def scan(self):
-        args = [str(self.inbox), "--output", str(self.output), "--provider", "demo", "--fda", "offline", "--once"]
+    def scan(self, model="rules-v1"):
+        args = [str(self.inbox), "--output", str(self.output), "--provider", "demo", "--model", model,
+                "--fda", "offline", "--once"]
         with patch("builtins.print"), patch.dict("os.environ", {"DATABASE_URL":""}):
             self.assertEqual(watch_main(args), 0)
         return json.loads((self.output / "automation.json").read_text(encoding="utf-8"))
@@ -128,6 +129,57 @@ class WorkflowStatusTests(unittest.TestCase):
         self.assertIn('"labelled":1', (self.output / "report.html").read_text(encoding="utf-8"))
         with closing(connect(self.db)) as conn:
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0], 2)
+
+    def test_removed_or_invalid_reference_is_only_a_saved_comparison(self):
+        self.assertEqual(self.scan()["labels"]["status"], "ready")
+        sample = self.inbox / "labelled_sample.csv"
+        original = sample.read_bytes()
+        sample.write_text("comment_id,topic,sentiment,side_effect_flag\nc001,other,neutral,invalid\n",
+                          encoding="utf-8")
+        self.assertEqual(self.scan()["labels"]["status"], "invalid")
+        self.assertFalse(active_evaluation(self.output, 2, "demo")["current_run"])
+        sample.unlink()
+        self.assertEqual(self.scan()["labels"]["status"], "missing")
+        saved = active_evaluation(self.output, 2, "demo")
+        self.assertEqual(saved["scored"], 19)
+        self.assertFalse(saved["current_run"])
+        self.assertIn('"current_run":false', (self.output / "report.html").read_text(encoding="utf-8"))
+        sample.write_bytes(original)
+        self.assertEqual(self.scan()["labels"]["status"], "ready")
+        self.assertTrue(active_evaluation(self.output, 2, "demo")["current_run"])
+        saved_path = self.output / "evaluation.auto.json"
+        result = json.loads(saved_path.read_text(encoding="utf-8"))
+        result["label_sha256"] = "previous-reference"
+        saved_path.write_text(json.dumps(result), encoding="utf-8")
+        self.assertFalse(active_evaluation(self.output, 2, "demo")["current_run"])
+        with closing(connect(self.db)) as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0], 2)
+
+    def test_watcher_cannot_reuse_old_receipts_when_switching_back_to_a_model(self):
+        for expected_runs, model in enumerate(("rules-a", "rules-b", "rules-a"), start=1):
+            with self.subTest(model=model, cycle=expected_runs):
+                self.assertEqual(self.scan(model)["counts"]["complete"], 2)
+                with closing(connect(self.db)) as conn:
+                    self.assertEqual([row[0] for row in conn.execute(
+                        "SELECT DISTINCT model FROM classifications"
+                    )], [model])
+                    self.assertEqual(conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0], expected_runs * 2)
+        self.assertEqual(self.scan("rules-a")["counts"]["complete"], 2)
+        with closing(connect(self.db)) as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0], 6)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM delivery_receipts").fetchone()[0], 6)
+
+    def test_interrupted_model_switch_can_return_to_previous_configuration(self):
+        self.assertEqual(self.scan("rules-a")["counts"]["complete"], 2)
+        with patch("campaign_insights.pipeline.classify_comments", side_effect=RuntimeError("test interruption")):
+            with self.assertRaisesRegex(RuntimeError, "test interruption"):
+                run(self.inbox / "delivery_1", self.db, self.output, Classifier("demo", "rules-b"), "offline")
+        self.assertEqual(self.scan("rules-a")["counts"]["complete"], 2)
+        with closing(connect(self.db)) as conn:
+            recovered = conn.execute("SELECT status,summary_json FROM runs WHERE id>3 ORDER BY id").fetchall()
+        self.assertEqual([row["status"] for row in recovered], ["demo", "demo"])
+        self.assertTrue(all(json.loads(row["summary_json"])["classification"]["attempted"] == 0
+                            for row in recovered))
 
     def test_second_watcher_cannot_write_status_while_owner_runs(self):
         with pipeline_lock(self.db, watcher=True), patch("builtins.print"):

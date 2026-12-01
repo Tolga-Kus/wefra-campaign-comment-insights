@@ -1,6 +1,7 @@
 """Self-contained report and exact five-column export. All input is rendered as text."""
 from __future__ import annotations
 import csv
+from hashlib import sha256
 import io
 import json
 import os
@@ -44,6 +45,9 @@ def read_json_object(path):
 def active_evaluation(output, run_id, run_status):
     """Choose the newest relevant result and mark it with its run provenance."""
     output = Path(output)
+    reference = (read_json_object(output / "automation.json") or {}).get("labels")
+    if not isinstance(reference, dict):
+        reference = {}
     results = []
     for mode, name in (("manual", "evaluation.json"), ("automatic", "evaluation.auto.json")):
         result = read_json_object(output / name)
@@ -52,6 +56,11 @@ def active_evaluation(output, run_id, run_status):
         current = (run_status in FINISHED_RUNS and result.get("evaluated_run_id") == run_id
                    and result.get("evaluated_run_status") == run_status
                    and result.get("evaluation_version") == EVALUATION_VERSION)
+        if mode == "automatic":
+            current = (current and reference.get("status") == "ready"
+                       and reference.get("evaluated_run_id") == run_id
+                       and bool(result.get("label_sha256"))
+                       and result["label_sha256"] == reference.get("label_sha256"))
         results.append({**result, "current_run": current, "evaluation_mode": mode})
     if not results:
         return None
@@ -171,11 +180,13 @@ def csv_campaign_metrics(rows, data_origin):
 def export_results(conn,output_dir):
     """Write model predictions separately from human decisions."""
     data=report_data(conn)
-    atomic_text(Path(output_dir)/"classified_comments.csv",csv_classifications(data["rows"]))
+    classifications = csv_classifications(data["rows"])
+    atomic_text(Path(output_dir)/"classified_comments.csv",classifications)
     events=[dict(row) for row in conn.execute("SELECT * FROM review_events ORDER BY id")]
     atomic_text(Path(output_dir)/"review_events.csv",csv_reviews(events))
     atomic_text(Path(output_dir)/"campaign_metrics.csv",
                 csv_campaign_metrics(data["rows"],data["summary"].get("dataset_kind","unknown")))
+    return sha256(classifications.encode("utf-8")).hexdigest()
 
 def script_json(data):
     """Escape JSON so embedded values cannot close their script element."""

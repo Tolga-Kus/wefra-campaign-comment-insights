@@ -1,40 +1,48 @@
 """Verify the local hand-in evidence and explain classifications added by a delivery."""
 from __future__ import annotations
 
+from hashlib import sha256
 import json
 from pathlib import Path
 
 from .report import COLUMNS, FINISHED_RUNS, csv_classifications
 
 
-def delivery_evidence(conn, origin):
-    """Find ordered runs and prove a replay of the same four CSVs and model configuration."""
+def delivery_evidence(conn, origin, current_proof):
+    """Prove an unchanged delivery and export for the currently active analysis."""
     first = second = replay = None
-    second_input = None
+    first_input = second_proof = None
     acceptable = {"complete"} if origin == "supplied" else FINISHED_RUNS
     runs = conn.execute("""SELECT id, delivery, status, summary_json FROM runs
         WHERE LOWER(delivery) IN ('delivery_1','delivery_2') ORDER BY id""")
     for row in runs:
         if row["status"] not in acceptable:
             continue
+        summary = json.loads(row["summary_json"])
+        run_input = (summary.get("ingestion", {}).get("input_sha256"), summary.get("model_config_sha256"),
+                     summary.get("processing_epoch"))
         if row["delivery"].casefold() == "delivery_1":
-            if first is None:
+            if first is None or run_input != first_input:
                 first = row["id"]
+                first_input = run_input
+                second = second_proof = replay = None
         elif first is not None:
-            summary = json.loads(row["summary_json"])
             stats = summary.get("classification", {})
-            run_input = (summary.get("ingestion", {}).get("input_sha256"), summary.get("model_config_sha256"))
-            if second is None or run_input != second_input or stats.get("attempted"):
+            proof = (*run_input, summary.get("classified_csv_sha256"))
+            if second is None or proof != second_proof or stats.get("attempted"):
                 second = row["id"]
-                second_input = run_input
+                second_proof = proof
                 replay = None
-            elif all(run_input) and stats.get("attempted") == 0 and stats.get("failures") == 0 and stats.get("cache_hits"):
+            elif all(proof) and stats.get("attempted") == 0 and stats.get("failures") == 0 and stats.get("cache_hits"):
                 replay = {"id": row["id"], "reused": stats["cache_hits"]}
+    if replay and second_proof[1:] != current_proof:
+        replay = None
     return {"first": first, "second": second, "replay": replay}
 
 
 def check_result_csv(rows, output):
     """Compare the exact saved five-field CSV against the current database rows."""
+    expected = csv_classifications(rows).encode("utf-8")
     try:
         content = (Path(output) / "classified_comments.csv").read_bytes()
     except FileNotFoundError:
@@ -42,8 +50,9 @@ def check_result_csv(rows, output):
     except OSError:
         status = "unreadable"
     else:
-        status = "matched" if content == csv_classifications(rows).encode("utf-8") else "mismatch"
-    return {"status": status, "columns": list(COLUMNS), "records": len(rows)}
+        status = "matched" if content == expected else "mismatch"
+    return {"status": status, "columns": list(COLUMNS), "records": len(rows),
+            "expected_sha256": sha256(expected).hexdigest()}
 
 
 def submission_check(conn, data, output, evaluation=None):
@@ -52,8 +61,12 @@ def submission_check(conn, data, output, evaluation=None):
     products = data["products"]
     summary = data["summary"]
     origin = summary.get("dataset_kind", "unknown")
-    deliveries = delivery_evidence(conn, origin)
     export = check_result_csv(rows, output)
+    current_proof = None
+    if summary.get("classified_csv_sha256") == export["expected_sha256"]:
+        current_proof = (summary.get("model_config_sha256"), summary.get("processing_epoch"),
+                         summary["classified_csv_sha256"])
+    deliveries = delivery_evidence(conn, origin, current_proof)
     real = sum(row["status"] == "ok" and row["provider"] not in ("", "demo") for row in rows)
     demo = sum(row["status"] == "demo" for row in rows)
     enriched = sum(

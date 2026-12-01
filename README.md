@@ -149,7 +149,7 @@ If the model is unavailable or returns invalid output, the result is explicitly 
 - Unchanged input and configuration with a successful stored result: zero new LLM call.
 - New or changed comment/semantic context: classify again. Changes only to unrelated metadata do not spend a model call.
 - If an import changes the model input, its old current analysis expires in the same transaction. The new state is pending, including if inference stops. Previous analyses and human decisions remain available in the history.
-- The import records a fingerprint of the four CSV files as read. The hand-in check uses it and the model configuration fingerprint to distinguish an identical replay from a changed file that happens to require no new analysis. History from before this check can still document past imports.
+- The import records a fingerprint of the four CSV files as read. The hand-in check requires a replay with the same files, active processing configuration and byte-identical result CSV. A corrected first delivery resets the old replay proof. A change to the model configuration or current result CSV also requires fresh evidence for delivery 2.
 - Changing the model or prompt deliberately invalidates previous classifications; this prevents mixed, unexplained results.
 - Each classification commits separately so an interrupted run can resume. An OS lock on SQLite or a session advisory lock on PostgreSQL prevents overlapping ingestion and analysis for the same database. CSV and HTML outputs are replaced atomically.
 - Deliveries are upserts, not full deletion snapshots: absent IDs do not delete historic comments.
@@ -205,7 +205,7 @@ The sample needs comment_id (or id), topic, sentiment and side_effect_flag. An e
 
 The dashboard also shows agreement for topic, sentiment and the safety flag separately, plus exact agreement by recorded comment language. A missed safety case opens the disagreement list automatically. Each disagreement links to the saved case and shows the model's reason. Skipped reference cases with a safety label are counted separately from misses on comparable cases.
 
-The watcher looks for `labelled_sample.csv` beside the delivery folders. It updates the comparison when the input file or the completed analysis changes. A retained comparison from an earlier run is marked as a saved result. Absent or malformed labels are visible in the dashboard and the input check.
+The watcher looks for `labelled_sample.csv` beside the delivery folders. It updates the comparison when the input file or the completed analysis changes. A saved automatic comparison is current only while its reference fingerprint matches the most recent valid scan. Removed or malformed labels leave the prior comparison visible as historical evidence. The absence or error also appears in the dashboard and input check.
 
 ### B: automatic new deliveries
 
@@ -216,6 +216,8 @@ python3 app.py --output output/original --inbox data
 ```
 
 The watcher waits for two matching snapshots of a complete folder. A later numbered delivery waits when an earlier numbered folder is present with missing or unusable input files. It processes a private copy and stores a receipt in the active database after success. Only one watcher owns that database at a time. Failed runs retry with backoff. Use `--once` for a controlled scan. When another program exports into the inbox, prepare the folder outside it and move the complete folder in.
+
+Receipts apply within one active model and openFDA configuration. Returning to a previous configuration after an intervening run rechecks the deliveries once. Matching stored analyses are still reused. An updated project can recheck old receipts once to record this provenance.
 
 Delivery 2 also waits when the first folder is entirely absent, until a run for delivery 1 is recorded in the same database. A processed first folder can be moved out of the inbox. Under **Lieferungen**, the change list uses stored analysis versions to show new comments, edited text, changed model input and configuration changes. A case opens the exact version from that run alongside its predecessor. The separate change CSV contains all affected cases. An unchanged repeat preserves this evidence.
 
@@ -311,7 +313,7 @@ python3 main.py data/delivery_2 --output output/original
 python3 verify_submission.py --output output/original --export output/classified_comments.csv
 ```
 
-The last command checks the saved analysis, openFDA lookups, ordered imports, a replay with the same four CSVs and model configuration, and the exact saved CSV. Only a passing run on supplied data writes the verified CSV to `output/classified_comments.csv`. Incomplete or demo runs exit 2 with the export blocked. If supplied, use the optional labels command from Bonus A. **Abgabecheck** shows the same local evidence, including which data was used. The output directory is ignored by Git. Confirm reviewer access to the repository and arrange an authorised way to deliver the final CSV.
+The last command checks the saved analysis, openFDA lookups, ordered imports, the replay evidence for the current model and output, and the exact saved CSV. Only a passing run on supplied data writes the verified CSV to `output/classified_comments.csv`. Incomplete or demo runs exit 2 with the export blocked. After a later change to the data or active model, run delivery 2 and its unchanged repeat again before exporting. If supplied, use the optional labels command from Bonus A. **Abgabecheck** shows the same local evidence, including which data was used. The output directory is ignored by Git. Confirm reviewer access to the repository and arrange an authorised way to deliver the final CSV.
 
 To recover that history from the package:
 

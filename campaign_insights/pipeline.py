@@ -4,7 +4,7 @@ import json
 from time import perf_counter
 from pathlib import Path
 from .db import connect,comment_rows
-from .ingest import ingest
+from .ingest import digest, ingest
 from .llm import Classifier,ModelError,InputLimitError
 from .http import RequestError
 from .fda import enrich,now
@@ -13,6 +13,26 @@ from .tracing import traced_step
 
 class PipelineError(RuntimeError):
     pass
+
+
+def processing_epoch(conn, configuration):
+    """Return the active uninterrupted period for a model and API configuration."""
+    row = conn.execute("SELECT value FROM settings WHERE key='processing_epoch'").fetchone()
+    if row is not None:
+        active, _, epoch = row[0].partition(":")
+        if active == configuration and epoch.isdecimal():
+            return int(epoch)
+    return None
+
+
+def activate_processing_epoch(conn, configuration, run_id):
+    """Keep receipts scoped to the current period, even when an older model is selected again."""
+    epoch = processing_epoch(conn, configuration)
+    if epoch is not None:
+        return epoch
+    conn.execute("""INSERT INTO settings (key,value) VALUES ('processing_epoch',?)
+        ON CONFLICT(key) DO UPDATE SET value=excluded.value""", (f"{configuration}:{run_id}",))
+    return run_id
 
 def classify_comments(conn,classifier,progress=None,max_consecutive_errors=3,
                       max_new_comments=None,run_id=None):
@@ -110,6 +130,7 @@ def _run_locked(folder,db_path,output_dir,classifier,fda_mode,progress,max_new_c
         run_id=conn.execute("""INSERT INTO runs(started_at,delivery,provider,model,status)
           VALUES(?,?,?,?,?) RETURNING id""",
           (now(),folder.name,classifier.provider,classifier.model,"running")).fetchone()[0]
+        epoch = activate_processing_epoch(conn, digest([classifier.config_hash, fda_mode]), run_id)
     try:
         with traced_step(conn,run_id,"csv_import") as details:
             ingestion=ingest(conn,folder,run_id)
@@ -124,9 +145,11 @@ def _run_locked(folder,db_path,output_dir,classifier,fda_mode,progress,max_new_c
         errors=classification["failures"] or fda["failures"] or fda["missing_ingredients"] or ingestion["rejected_rows"]
         status="incomplete" if errors else "demo" if classifier.provider=="demo" else "offline" if fda_mode=="offline" else "complete"
         summary={"run_id":run_id,"status":status,"dataset_kind":kind,"ingestion":ingestion,
-                 "model_config_sha256":classifier.config_hash,"classification":classification,"openfda":fda}
-        with traced_step(conn,run_id,"csv_export"):
-            export_results(conn,output_dir)
+                 "model_config_sha256":classifier.config_hash,"processing_epoch":epoch,
+                 "classification":classification,"openfda":fda}
+        with traced_step(conn,run_id,"csv_export") as details:
+            checksum = export_results(conn,output_dir)
+            summary["classified_csv_sha256"] = details["classified_csv_sha256"] = checksum
         with conn:
             conn.execute("UPDATE runs SET finished_at=?,status=?,summary_json=? WHERE id=?",(now(),status,json.dumps(summary),run_id))
         render_report(conn,output_dir,summary)

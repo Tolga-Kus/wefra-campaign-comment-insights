@@ -94,3 +94,11 @@ Codex assisted with a fresh-checkout review and four targeted follow-up fixes.
 - Reapplying delivery 1 after delivery 2 reverted a product name that had no timestamps. The import now tracks numbered delivery order per record and uses the latest known successful import as a conservative fallback on older databases.
 - A fresh checkout lacked the static report named in the instructions. Starting the demo now also creates the replay evidence. The ZIP preview has a separate path. The final CSV export requires a passing supplied-data verification.
 - Dropping the optional text from the label fixture turned the edited example c001 into a false discrepancy. The evaluator now requires a matching text or an exact edit timestamp for edited comments and reports unverified versions as unscored.
+
+## Current-state checks in V2.8
+
+Codex assisted with a follow-up review. The new tests reproduced three defects on V2.7 before the fixes.
+
+- A watcher that changed from test model A to B and back to A skipped both deliveries using A's old receipts. The saved results still belonged to B. Receipts now belong to the currently active processing configuration. A test also interrupts the switch and verifies recovery without new analyses for matching cached inputs.
+- After removal or corruption of the watched reference sample, the saved result could still appear current. The automatic comparison now requires the same reference checksum as the latest valid scan.
+- A new delivery, a correction to delivery 1 or a different model could inherit old replay evidence. Each verified replay now records the exact output CSV and is matched to the current data and model configuration before the final export can pass.

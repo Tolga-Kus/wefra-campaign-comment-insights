@@ -30,6 +30,13 @@ class SubmissionTests(unittest.TestCase):
         self.db = self.output / "insights.sqlite"
         self.model = Classifier("demo", "rules-v1")
 
+    def supplied_examples(self):
+        source = self.output.parent / "supplied"
+        shutil.copytree(EXAMPLES, source)
+        for folder in ("delivery_1", "delivery_2"):
+            (source / folder / ".synthetic").unlink()
+        return source
+
     def test_change_reasons_remain_visible_after_the_replay(self):
         for folder in ("delivery_1", "delivery_2", "delivery_2"):
             result = run(EXAMPLES / folder, self.db, self.output, self.model, "offline")
@@ -48,10 +55,7 @@ class SubmissionTests(unittest.TestCase):
         self.assertIn('"status":"example"', (self.output / "report.html").read_text(encoding="utf-8"))
 
     def test_supplied_result_gate_requires_replay_and_unaltered_export(self):
-        input_root = self.output.parent / "supplied"
-        shutil.copytree(EXAMPLES, input_root)
-        for folder in ("delivery_1", "delivery_2"):
-            (input_root / folder / ".synthetic").unlink()
+        input_root = self.supplied_examples()
         model = Classifier("ollama", "local-test-model")
         reaction = {"results": [{"term": "TEST REACTION", "count": 1}]}
         prediction = {"topic": "other", "sentiment": "neutral", "side_effect_flag": False, "reason": "Test fixture"}
@@ -86,6 +90,64 @@ class SubmissionTests(unittest.TestCase):
         self.assertEqual(gate["status"], "pending")
         self.assertEqual(gate["csv"]["status"], "matched")
         self.assertIsNone(gate["delivered"]["replay"])
+
+    @patch("campaign_insights.fda.request_json", return_value={"results": []})
+    @patch.object(Classifier, "classify", return_value={
+        "topic": "other", "sentiment": "neutral", "side_effect_flag": False, "reason": "Test fixture",
+    })
+    def test_corrected_baseline_and_later_changed_export_require_fresh_replay(self, *_):
+        source = self.supplied_examples()
+        model = Classifier("ollama", "local-test-model")
+        first, second = source / "delivery_1", source / "delivery_2"
+        for folder in (first, second, second):
+            run(folder, self.db, self.output, model, "live")
+        self.assertEqual(check_submission(self.db, self.output)["status"], "ready")
+
+        with (first / "comments.csv").open("a", newline="", encoding="utf-8") as file:
+            csv.writer(file).writerow(["c023", "post02", "Added first-delivery row", "en", "", ""])
+        corrected = run(first, self.db, self.output, model, "live")
+        gate = check_submission(self.db, self.output)
+        self.assertEqual(gate["status"], "pending")
+        self.assertEqual(gate["delivered"]["first"], corrected["run_id"])
+        self.assertEqual(gate["csv"]["records"], 23)
+        run(second, self.db, self.output, model, "live")
+        self.assertEqual(check_submission(self.db, self.output)["status"], "pending")
+        run(second, self.db, self.output, model, "live")
+        self.assertEqual(check_submission(self.db, self.output)["status"], "ready")
+
+        third = source / "delivery_3"
+        shutil.copytree(second, third)
+        with (third / "comments.csv").open("a", newline="", encoding="utf-8") as file:
+            csv.writer(file, delimiter=";").writerow(["c024", "post03", "Added future-delivery row", "en", "", ""])
+        run(third, self.db, self.output, model, "live")
+        self.assertEqual(check_submission(self.db, self.output)["status"], "pending")
+        run(second, self.db, self.output, model, "live")
+        self.assertEqual(check_submission(self.db, self.output)["status"], "pending")
+        run(second, self.db, self.output, model, "live")
+        self.assertEqual(check_submission(self.db, self.output)["delivered"]["replay"]["reused"], 24)
+
+    @patch("campaign_insights.fda.request_json", return_value={"results": []})
+    @patch.object(Classifier, "classify", return_value={
+        "topic": "other", "sentiment": "neutral", "side_effect_flag": False, "reason": "Test fixture",
+    })
+    def test_replay_does_not_certify_another_model_with_identical_export(self, *_):
+        source = self.supplied_examples()
+        model = Classifier("ollama", "local-test-model")
+        for folder in ("delivery_1", "delivery_2", "delivery_2"):
+            run(source / folder, self.db, self.output, model, "live")
+        self.assertEqual(check_submission(self.db, self.output)["status"], "ready")
+        export = self.output / "classified_comments.csv"
+        original = export.read_bytes()
+        third = source / "delivery_3"
+        shutil.copytree(source / "delivery_2", third)
+        changed_model = Classifier("ollama", "different-local-test-model")
+        run(third, self.db, self.output, changed_model, "live")
+        self.assertEqual(export.read_bytes(), original)
+        self.assertEqual(check_submission(self.db, self.output)["status"], "pending")
+        run(source / "delivery_2", self.db, self.output, changed_model, "live")
+        self.assertEqual(check_submission(self.db, self.output)["status"], "pending")
+        run(source / "delivery_2", self.db, self.output, changed_model, "live")
+        self.assertEqual(check_submission(self.db, self.output)["status"], "ready")
 
     def test_zero_new_analyses_do_not_prove_identical_delivery_bytes(self):
         fixtures = self.output.parent / "fixtures"

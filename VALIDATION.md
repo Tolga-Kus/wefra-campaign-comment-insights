@@ -1,5 +1,17 @@
 # Verification record
 
+## V2.8 | Current-state checks
+
+| Check | Observed result |
+| --- | --- |
+| Changed first or later delivery | A correction to delivery 1 or a later delivery that added a comment invalidated the old replay. Reprocessing and repeating delivery 2 produced fresh proof for the current export. |
+| Model switch and interruption | A to B to A selected the requested model on every run. A restart with the same model skipped already completed deliveries. Returning after a simulated interruption reused the matching results without new classifications. |
+| Reference freshness | A removed or malformed label file left the previous comparison available as history. A valid restored reference became current again. A mismatched checksum could not certify the comparison. |
+| Export and configuration | The gate rejected old replay evidence even when a different model produced byte-identical CSV content. A new ordered replay with the active configuration passed. |
+| Regression suite and scale | 74 tests passed. The 3,100-comment demo replay reused every result. |
+
+These are synthetic checks. Original-data verification and fresh full-browser and Docker Compose passes remain pending.
+
 ## V2.7 | Assessment acceptance fixes
 
 | Check | Observed result |
