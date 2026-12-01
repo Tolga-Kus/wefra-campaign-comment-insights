@@ -8,6 +8,8 @@
 | Processing proof | 22 synthetic comments and two delivery receipts remained after the same ZIP bytes were found under a new name. The reference comparison scored 19 of 20 rows and the automated backup completed. |
 | Error handling | Conflicting representations produced no import. An unchanged invalid CSV produced one failed import attempt in a running watcher. A corrected file reopened the queue. |
 | Load | The unchanged replay reused 3,100 results without new classifications in demo mode. |
+| Docker Compose and PostgreSQL | PostgreSQL 16.16 imported both deliveries directly from the read-only, ZIP-only inbox. The check found four new analyses and 18 reused results in delivery 2. A native recovery restored 22 comments, one review and two delivery receipts. |
+| Browser | Chromium passed on the live service and the standalone report at 1,440, 390 and 320 px. It exercised quick case access, the delivery link, ZIP provenance, the changed-text comparison, CSV download and saved review decisions. The first review action was visible before scrolling at 390 px. |
 
 ## V2.4 | Hand-in rehearsal and delivery evidence
 
