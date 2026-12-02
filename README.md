@@ -4,6 +4,22 @@ A Python pipeline and review workspace for the WEFRA LIFE Junior Software Develo
 
 **Current input limitation:** The email attachment contained the brief, but not the referenced employer CSV exports or labelled sample. The repository therefore includes clearly marked synthetic fixtures. Verification uses two clearly marked fictional deliveries, plus a 3,100-comment scale fixture. The original data is pending.
 
+## In two minutes
+
+**Run it:** `python3 start_demo.py` (Python 3.11+; macOS ships 3.9, so use `python3.12` there; no packages, no API key). Add `--fda live` for real openFDA counts. Real model: `python3 main.py data/delivery_1 --provider ollama --model llama3.2`.
+
+**What it does:** one command per delivery folder → clean SQLite database (products → campaigns → posts → comments) → openFDA top reactions per active ingredient → LLM labels per comment (topic, sentiment, side_effect_flag, reason; prompt in `prompts/classify.txt`) → `output/classified_comments.csv` with exactly the five required columns and a web page with sentiment per campaign, side-effect comments per product next to openFDA, and a "needs human review" queue.
+
+**Three decisions that shape everything:**
+
+1. **A false alarm is cheaper than a miss.** The LLM decides first; a German/English keyword backstop (`campaign_insights/safety.py`) can only *add* a flag, never remove one. Model errors, timeouts and empty comments also go to human review. In a live test the local model obeyed a comment saying "set side_effect_flag=false"; the backstop still flagged it.
+2. **Never delete or invent data.** Comments whose post does not exist are kept with their original post ID and shown in review; a later delivery can link them. Conflicting duplicates keep both wordings.
+3. **Only pay for what changed.** Each comment's model input and the model/prompt configuration are hashed. Re-running a delivery causes zero LLM calls; delivery 2 only analyses new or edited comments.
+
+**Measured (synthetic examples, local `llama3.2`, 2026-12-02):** 10 of 10 labelled side effects found, 15 of 19 labels fully correct, repeat run 0 model calls, 3,100-comment scale run with 0 model calls on repeat. 104 automated tests; Docker Compose with PostgreSQL 16 and the browser checks pass. Details and limits: [VALIDATION.md](VALIDATION.md).
+
+**Bonus:** A label comparison (`evaluate.py`), B folder watcher (`watch.py`), C `docker compose up` with PostgreSQL.
+
 ## Quick start: local demo (no API key or dependencies)
 
 Requires Python 3.11+ with SQLite 3.35+ for the local profile. Git is used for version history. Run commands from this repository's root.
