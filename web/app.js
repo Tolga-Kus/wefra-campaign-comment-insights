@@ -267,9 +267,82 @@ function renderMetrics(rows, openCount) {
     const metric = element("div", null, "metric " + style);
     const head = element("div", label, "metric-head");
     head.append(helpButton(help, label + " erklären"));
-    metric.append(head, element("strong",fmt.format(value),"number"));
+    const number = element("strong",fmt.format(value),"number");
+    metric.append(head, number);
+    countUp(number, value);
     return metric;
   }));
+}
+
+const prefersStill = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+const COUNT_UP_MS = 900;
+let countedOnce = false;
+
+// Animate a number once on first load; later renders show the value directly.
+function countUp(target, value) {
+  if (countedOnce || prefersStill || !value) return;
+  const started = performance.now();
+  const step = now => {
+    const progress = Math.min(1, (now - started) / COUNT_UP_MS);
+    const eased = 1 - Math.pow(1 - progress, 3);
+    target.textContent = fmt.format(progress < 1 ? Math.round(value * eased) : value);
+    if (progress < 1) requestAnimationFrame(step);
+  };
+  target.textContent = fmt.format(0);
+  requestAnimationFrame(step);
+}
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+const RADAR_RADIUS = 92;
+
+function svgNode(name, attrs) {
+  const node = document.createElementNS(SVG_NS, name);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
+  return node;
+}
+
+// Stable pseudo-random position per comment so dots do not jump between renders.
+function idHash(text) {
+  let hash = 2166136261;
+  for (const char of String(text)) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+  return (hash >>> 0) / 4294967295;
+}
+
+function renderRadar(rows) {
+  const dots = $("radar-dots");
+  const sectors = $("radar-sectors");
+  if (!dots || !sectors) return;
+  const open = reviewSelection(rows,"open").length;
+  $("hero-open").textContent = fmt.format(open);
+  $("hero-open-label").textContent = open === 1 ? "Kommentar wartet auf einen Menschen." :
+    open ? "Kommentare warten auf einen Menschen." : "Alles geprüft. Keine offenen Fälle.";
+  const products = state.products.length ? state.products : [{id:"",name:"Ohne Produkt"}];
+  const slice = (2 * Math.PI) / products.length;
+  sectors.replaceChildren();
+  dots.replaceChildren();
+  products.forEach((product, index) => {
+    const angle = index * slice - Math.PI / 2 + slice / 2;
+    const label = svgNode("text", {x: Math.cos(angle) * 60, y: Math.sin(angle) * 60 + 3, class: "radar-label"});
+    label.textContent = product.name;
+    sectors.append(label);
+  });
+  rows.filter(row => modelFlag(row) || row.needs_review).forEach(row => {
+    const index = Math.max(0, products.findIndex(product => product.id === row.product_id));
+    const jitter = idHash(row.id);
+    const angle = index * slice - Math.PI / 2 + slice * (0.12 + 0.76 * jitter);
+    const radius = 26 + (RADAR_RADIUS - 26) * idHash(row.id + "r");
+    const closed = activeReview(row).closed;
+    const dot = svgNode("circle", {cx: (Math.cos(angle) * radius).toFixed(1), cy: (Math.sin(angle) * radius).toFixed(1),
+      r: closed ? 3.2 : 4.4, class: "radar-dot " + (closed ? "done" : "open"), tabindex: 0, role: "button"});
+    dot.style.animationDelay = (jitter * 2.4).toFixed(2) + "s";
+    const title = svgNode("title", {});
+    title.textContent = row.id + ": " + String(row.text || "").slice(0, 80);
+    dot.append(title);
+    dot.setAttribute("aria-label", "Fall " + row.id + " öffnen");
+    dot.addEventListener("click", () => openCase(row.id));
+    dot.addEventListener("keydown", event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openCase(row.id); } });
+    dots.append(dot);
+  });
 }
 
 function renderOverview(pending) {
@@ -376,16 +449,20 @@ function renderProducts(rows) {
     const productRows = rows.filter(row => row.product_id === product.id);
     const count = productRows.filter(modelFlag).length;
     const awaiting = productRows.filter(row => ["pending","error"].includes(row.status)).length;
-    card.append(element("h3", product.name), element("span", fmt.format(count) + " markiert", "tag warn"),
+    card.append(element("h3", product.name), element("span", fmt.format(count) + " mögliche Nebenwirkungen in Kommentaren", "tag warn"),
       element("p", product.active_ingredient || "Wirkstoff fehlt", "muted"));
     if (awaiting) card.append(element("p",fmt.format(awaiting)+" Analysen offen","note"));
     const fda = product.fda;
     if (fda?.reactions?.length) {
       const reactions = fda.adverse_reactions || fda.reactions;
       const list = element("ol", null, "fda-list");
+      const top = Math.max(1, ...reactions.slice(0,5).map(r => r.count));
       for (const r of reactions.slice(0,5)) {
         const item = element("li", null);
-        item.append(element("span", reactionName(r.term)), element("span", fmt.format(r.count) + " Meldungen", "muted"));
+        const meter = element("span", null, "fda-meter");
+        meter.style.setProperty("--share", (r.count / top).toFixed(3));
+        meter.setAttribute("aria-hidden", "true");
+        item.append(element("span", reactionName(r.term), "fda-term"), element("span", fmt.format(r.count) + " Meldungen", "muted fda-count"), meter);
         list.append(item);
       }
       card.append(element("p", "Häufigste Meldungen in den USA zum Wirkstoff:", "muted"), list);
@@ -874,6 +951,8 @@ function render() {
   reviewPage = Math.min(reviewPage, Math.max(0, Math.ceil(queue.length/pageSize)-1));
   allPage = Math.min(allPage, Math.max(0, Math.ceil(rows.length/pageSize)-1));
   renderMetrics(rows,pending.length);
+  renderRadar(rows);
+  countedOnce = true;
   renderOverview(pending);
   renderTable($("review-rows"),queue,reviewPage,true);
   renderTable($("all-rows"),rows,allPage,false);
