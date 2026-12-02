@@ -275,3 +275,11 @@ class TimestampFormatTests(unittest.TestCase):
 
     def test_backstop_knows_kopfweh(self):
         self.assertTrue(safety_backstop(GOOD, "EDIT3 Kopfweh")["side_effect_flag"])
+
+
+class EvidenceTests(unittest.TestCase):
+    def test_evidence_is_widened_to_whole_words(self):
+        from campaign_insights.report import whole_words
+        text = "Seit der Einnahme ist mir schwindelig und übel."
+        start = text.index("schwind")
+        self.assertEqual(whole_words(text, start, start + len("schwind")), "schwindelig")

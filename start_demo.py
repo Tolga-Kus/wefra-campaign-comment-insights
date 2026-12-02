@@ -16,12 +16,14 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=ROOT / "output/demo")
     parser.add_argument("--prepare-only", action="store_true", help="Build and check the report without starting a browser.")
+    parser.add_argument("--fda", choices=("offline", "live"), default="offline",
+                        help="offline (default) makes no network request; live queries the free openFDA API.")
     args = parser.parse_args(argv)
     output = args.output.resolve()
     database = output / "insights.sqlite"
     demo_env = {**os.environ, "DATABASE_URL": "", "BACKUP_DIR": ""}
     watch = [sys.executable, "watch.py", str(EXAMPLES), "--output", str(output),
-             "--provider", "demo", "--model", "rules-v1", "--fda", "offline", "--interval", "2"]
+             "--provider", "demo", "--model", "rules-v1", "--fda", args.fda, "--interval", "2"]
 
     subprocess.run([*watch, "--once", "--prove-replay"], check=True, cwd=ROOT, env=demo_env)
     proof = check_submission(database, output)

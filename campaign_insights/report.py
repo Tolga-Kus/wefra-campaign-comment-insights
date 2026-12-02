@@ -65,6 +65,14 @@ def active_evaluation(output, run_id, run_status):
         return None
     return max(results, key=lambda result: (result["current_run"], result.get("evaluated_at") or ""))
 
+def whole_words(text, start, end):
+    """Widen a lexicon hit such as 'schwind' to the word the reviewer reads ('schwindelig')."""
+    while start > 0 and text[start-1].isalnum():
+        start -= 1
+    while end < len(text) and text[end].isalnum():
+        end += 1
+    return text[start:end]
+
 def report_revision(conn):
     """Identify the report revision without loading its comment and review histories."""
     run = conn.execute("SELECT id, status FROM runs ORDER BY id DESC LIMIT 1").fetchone()
@@ -108,7 +116,7 @@ def report_data(conn,summary=None):
         row["classified_at"]=classification.get("classified_at")
         row["meta"]=json.loads(classification.get("meta_json","{}"))
         match = SAFETY.search(row["text"])
-        row["evidence"] = match.group() if match else None
+        row["evidence"] = whole_words(row["text"], match.start(), match.end()) if match else None
         rows.append(row)
     fda={}
     for source in conn.execute("SELECT * FROM fda_cache"):
