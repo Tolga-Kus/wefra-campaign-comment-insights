@@ -32,16 +32,54 @@ class DataError(ValueError):
 def clean(value) -> str:
     return unicodedata.normalize("NFC", str(value or "").replace("\x00","").replace("\ufeff","").replace("\r\n","\n")).strip()
 
+DATE_TIME = re.compile(r"(\d{1,4})([./])(\d{1,2})\2(\d{1,4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?")
+
+
+def _from_parts(year: int, month: int, day: int, match) -> datetime | None:
+    hour, minute, second = (int(match[i] or 0) for i in (5, 6, 7))
+    try:
+        return datetime(year, month, day, hour, minute, second, tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
+def _non_iso(value: str) -> datetime | None:
+    """Common export formats. Ambiguous day/month orders stay unparsed and are reported."""
+    if value.isdigit() and len(value) in (10, 13):  # Unix seconds or milliseconds
+        try:
+            return datetime.fromtimestamp(int(value) / (1000 if len(value) == 13 else 1), tz=timezone.utc)
+        except (ValueError, OverflowError, OSError):
+            return None
+    match = DATE_TIME.fullmatch(value)
+    if not match:
+        return None
+    first, sep, second, third = int(match[1]), match[2], int(match[3]), int(match[4])
+    if len(match[1]) == 4:                      # 2026/11/25 or 2026.11.25
+        return _from_parts(first, second, third, match)
+    if len(match[4]) != 4:
+        return None
+    if sep == ".":                              # German 25.11.2026
+        return _from_parts(third, second, first, match)
+    if first > 12 >= second:                    # 25/11/2026
+        return _from_parts(third, second, first, match)
+    if second > 12 >= first:                    # 11/25/2026
+        return _from_parts(third, first, second, match)
+    return None                                 # 03/04/2026 is ambiguous
+
+
 def timestamp(value: str | None) -> str | None:
     if not value:
         return None
+    value = value.strip()
     try:
         dt = datetime.fromisoformat(value.replace("Z","+00:00"))
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        return dt.astimezone(timezone.utc).isoformat()
     except (ValueError, OverflowError):
+        dt = _non_iso(value)
+    if dt is None:
         return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc).isoformat()
 
 def digest(value) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",",":")).encode()).hexdigest()
