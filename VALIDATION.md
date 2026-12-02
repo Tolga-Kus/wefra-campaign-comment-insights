@@ -6,7 +6,7 @@ Run on macOS (Apple Silicon), Python 3.11.15, Docker Desktop, Ollama 0.40.19 wit
 
 | Check | Observed result |
 | --- | --- |
-| Python regression suite | 84/84 passed with Python 3.11 before changes. With the system `python3` 3.9: 27 errors (`hashlib.file_digest` missing); now a clear startup message. After the V2.11 fixes: 101/101 passed. |
+| Python regression suite | 84/84 passed with Python 3.11 before changes. With the system `python3` 3.9: 27 errors (`hashlib.file_digest` missing); now a clear startup message. After the V2.11 fixes and a second review round: 104/104 passed (`validation/v211-unit-tests.txt`). Live model and adversarial results below were re-run after the last lexicon change (`SAFETY_VERSION` v5) with the same numbers. |
 | `check_deliveries.py examples` / `verify_submission.py --demo` | Exit 0 / exit 0 (`status: example`, CSV matched, `repeat_new: 0`). |
 | `check_deliveries.py data` | Exit 2: both original deliveries and `labelled_sample.csv` are missing. |
 | `scripts/check_scale.py` | 3,100 comments; 3,100 first classifications, 0 on repeat, 3,100 cache hits; 1.08 s with deterministic demo rules (not model throughput). |

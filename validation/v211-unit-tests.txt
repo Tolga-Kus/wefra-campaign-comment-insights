@@ -1,9 +1,9 @@
 test_auto_backup_reuses_revision_and_preserves_a_later_human_review (test_backups.BackupTests.test_auto_backup_reuses_revision_and_preserves_a_later_human_review) ... ok
 test_backup_copies_committed_wal_content_without_initialising_new_database (test_backups.BackupTests.test_backup_copies_committed_wal_content_without_initialising_new_database) ... ok
-test_local_api_creates_and_verifies_a_known_snapshot (test_backups.BackupTests.test_local_api_creates_and_verifies_a_known_snapshot) ... 127.0.0.1 - - [02/Dec/2026 16:12:45] "POST /api/backups HTTP/1.1" 403 -
-127.0.0.1 - - [02/Dec/2026 16:12:45] "POST /api/backups/verify HTTP/1.1" 400 -
-127.0.0.1 - - [02/Dec/2026 16:12:45] "POST /api/backups HTTP/1.1" 201 -
-127.0.0.1 - - [02/Dec/2026 16:12:45] "POST /api/backups/verify HTTP/1.1" 200 -
+test_local_api_creates_and_verifies_a_known_snapshot (test_backups.BackupTests.test_local_api_creates_and_verifies_a_known_snapshot) ... 127.0.0.1 - - [02/Dec/2026 16:19:15] "POST /api/backups HTTP/1.1" 403 -
+127.0.0.1 - - [02/Dec/2026 16:19:15] "POST /api/backups/verify HTTP/1.1" 400 -
+127.0.0.1 - - [02/Dec/2026 16:19:15] "POST /api/backups HTTP/1.1" 201 -
+127.0.0.1 - - [02/Dec/2026 16:19:15] "POST /api/backups/verify HTTP/1.1" 200 -
 ok
 test_rejects_changed_payload_without_creating_a_restore (test_backups.BackupTests.test_rejects_changed_payload_without_creating_a_restore) ... ok
 test_corrected_baseline_rechecks_second_after_later_arrival (test_hardening.HardeningTests.test_corrected_baseline_rechecks_second_after_later_arrival) ... ok
@@ -53,6 +53,9 @@ test_parent_ids_differing_only_in_case_are_linked_and_reported (test_pipeline.Pi
 test_repeat_delivery_calls_no_classifier (test_pipeline.PipelineTests.test_repeat_delivery_calls_no_classifier) ... ok
 test_script_in_comment_cannot_escape_report_data (test_pipeline.PipelineTests.test_script_in_comment_cannot_escape_report_data) ... ok
 test_second_delivery_only_analyses_new_changed_or_changed_context (test_pipeline.PipelineTests.test_second_delivery_only_analyses_new_changed_or_changed_context) ... ok
+test_backstop_covers_tolerance_and_malaise_wording (test_pipeline.ReviewFindingTests.test_backstop_covers_tolerance_and_malaise_wording) ... ok
+test_decomposed_umlauts_still_match (test_pipeline.ReviewFindingTests.test_decomposed_umlauts_still_match) ... ok
+test_everyday_phrases_do_not_flood_the_review_list (test_pipeline.ReviewFindingTests.test_everyday_phrases_do_not_flood_the_review_list) ... ok
 test_api_provider_accepts_valid_json_and_uses_auth_header (test_pipeline.SafetyTests.test_api_provider_accepts_valid_json_and_uses_auth_header) ... ok
 test_backstop_covers_common_adverse_event_wording (test_pipeline.SafetyTests.test_backstop_covers_common_adverse_event_wording) ... ok
 test_backstop_evidence_points_into_original_text (test_pipeline.SafetyTests.test_backstop_evidence_points_into_original_text) ... ok
@@ -100,15 +103,15 @@ test_interrupted_model_switch_can_return_to_previous_configuration (test_v2.Work
 test_removed_or_invalid_reference_is_only_a_saved_comparison (test_v2.WorkflowStatusTests.test_removed_or_invalid_reference_is_only_a_saved_comparison) ... ok
 test_second_delivery_waits_for_an_entirely_absent_first_folder (test_v2.WorkflowStatusTests.test_second_delivery_waits_for_an_entirely_absent_first_folder) ... ok
 test_second_watcher_cannot_write_status_while_owner_runs (test_v2.WorkflowStatusTests.test_second_watcher_cannot_write_status_while_owner_runs) ... ok
-test_serves_watcher_revision_and_local_preflight_from_the_same_workspace (test_v2.WorkflowStatusTests.test_serves_watcher_revision_and_local_preflight_from_the_same_workspace) ... 127.0.0.1 - - [02/Dec/2026 16:13:11] "GET /api/state HTTP/1.1" 200 -
-127.0.0.1 - - [02/Dec/2026 16:13:11] "GET /api/progress HTTP/1.1" 200 -
-127.0.0.1 - - [02/Dec/2026 16:13:11] "POST /api/preflight HTTP/1.1" 200 -
-127.0.0.1 - - [02/Dec/2026 16:13:11] "POST /api/preflight HTTP/1.1" 400 -
+test_serves_watcher_revision_and_local_preflight_from_the_same_workspace (test_v2.WorkflowStatusTests.test_serves_watcher_revision_and_local_preflight_from_the_same_workspace) ... 127.0.0.1 - - [02/Dec/2026 16:19:41] "GET /api/state HTTP/1.1" 200 -
+127.0.0.1 - - [02/Dec/2026 16:19:41] "GET /api/progress HTTP/1.1" 200 -
+127.0.0.1 - - [02/Dec/2026 16:19:41] "POST /api/preflight HTTP/1.1" 200 -
+127.0.0.1 - - [02/Dec/2026 16:19:41] "POST /api/preflight HTTP/1.1" 400 -
 ok
 test_watcher_cannot_reuse_old_receipts_when_switching_back_to_a_model (test_v2.WorkflowStatusTests.test_watcher_cannot_reuse_old_receipts_when_switching_back_to_a_model) ... ok
 test_watcher_recovers_missing_csv_without_reprocessing (test_v2.WorkflowStatusTests.test_watcher_recovers_missing_csv_without_reprocessing) ... ok
 
 ----------------------------------------------------------------------
-Ran 101 tests in 29.970s
+Ran 104 tests in 30.101s
 
 OK

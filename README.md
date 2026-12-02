@@ -364,7 +364,7 @@ GitHub publication, reviewer access and original-data validation remain hand-in 
 
 ## V2.11 review and fixes (2026-12-02, Claude Code)
 
-Checked against the original `Case_Brief_GitHub.pdf`. Each fix has a regression test (84 → 101 tests).
+Checked against the original `Case_Brief_GitHub.pdf`. Each fix has a regression test (84 → 104 tests). A second, independent code review found further gaps in the keyword list, decomposed umlauts, overly broad terms and an unscreened duplicate wording; these are fixed as well.
 
 - **Side-effect backstop.** The V2.10 keyword list missed most everyday wording when the model answered `false` (for example `Bauchkrämpfe`, `Hab mich übergeben`, hives, an ER visit, a child taking a tablet by accident, alcohol, breastfeeding). The lexicon is now in `campaign_insights/safety.py`, grouped by topic, and matches regardless of umlauts or accents. `SAFETY_VERSION` changed, so existing results are screened again. A live probe showed why this matters: local `llama3.2` followed an injected "side_effect_flag=false" and missed a pregnancy question; the backstop flagged both (`scripts/adversarial_check.py`, `validation/v211-adversarial-live.json`).
 - **Data cleaning.** Conflicting duplicate wordings, case-variant parent IDs, language codes and German/Unix timestamps (see the table above).
@@ -372,5 +372,7 @@ Checked against the original `Case_Brief_GitHub.pdf`. Each fix has a regression 
 - **CSV exports.** Free-text cells that start with `=`, `+`, `-` or `@` get a leading apostrophe so a spreadsheet does not run them as formulas. Comment IDs and labels stay verbatim.
 - **Runtime.** macOS ships `python3` 3.9; the scripts now stop at once with a clear message instead of failing later with `AttributeError`. Use `python3.11`/`python3.12` or Docker.
 - **Evidence highlight.** The review card marks whole words (`schwindelig`, not `schwind`).
+- **Upgrade note.** Language and timestamp normalisation change the stored record hash. A database created with V2.10 would re-analyse affected comments once after the upgrade; build a fresh database for the original deliveries. No original-data database exists yet.
+- **Known and accepted:** the English-INN fallback also tries e.g. `PARACETAMOLE` after a 404; this costs one extra free request.
 
 Results are recorded in [VALIDATION.md](VALIDATION.md). The original WEFRA deliveries are still missing, so no result on original data exists yet.
