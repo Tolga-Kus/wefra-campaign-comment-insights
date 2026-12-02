@@ -111,3 +111,13 @@ The review found that a one-shot scan could return success for a waiting deliver
 ## V2.10 independent integrity checks
 
 AI-assisted source review identified stale receipt acceptance, incomplete replay after a baseline correction, skipped FDA refreshes on receipt reuse, invalid cache times, and a hand-in proof that did not independently verify every current input/configuration fingerprint. Regression cases use generated sample inputs and mocked providers. The automation state now prevents a hand-in during scans or after failed/conflicting deliveries. The local browser attempt was blocked by the environment (ERR_BLOCKED_BY_ADMINISTRATOR); a dedicated CI job is configured, not claimed as executed. No Docker executable was available.
+
+## V2.11 review with Claude Code (2026-12-02)
+
+Claude Code (Anthropic) reviewed the project against the original brief, ran the live model, openFDA, Docker and browser checks, and wrote the fixes and regression tests listed in README "V2.11". Things that were wrong or had to be corrected:
+
+1. **The safety keyword list was much narrower than the prompt.** A probe with about 100 common German/English side-effect phrases showed that the backstop missed most of them, including umlaut variants (`Bauchkrämpfe` did not match `krampf`). Noticed by testing the list on its own instead of trusting the green unit tests, which only used phrases already in the list.
+2. **The real model can be talked out of a flag.** In the live probe `llama3.2` followed an instruction inside a comment and returned `side_effect_flag=false`. Noticed only because the probe records which layer set the flag; the backstop caught it.
+3. **A tool edit broke the test file.** A `sed` edit put a comment inside a closing parenthesis and 51 tests errored. Noticed in the full test run right after the commit; fixed and the commit amended before moving on.
+
+The new tests were written first and failed before each fix. Live results are recorded in VALIDATION.md.

@@ -112,9 +112,11 @@ These observations describe the supplied **synthetic fixtures**, not missing emp
 | Problem | Decision and reason |
 | --- | --- |
 | BOM, surrounding spaces, null characters, Unicode variants | Strip only outer whitespace/BOM/nulls; normalise NFC and CRLF. Preserve internal whitespace and the meaning of comment text. |
-| Same primary ID more than once in one delivery | UPSERT by ID. A newer valid source timestamp wins. Without usable timestamps, the last row in that delivery wins. Log duplicates. |
+| Same primary ID more than once in one delivery | UPSERT by ID. A newer valid source timestamp wins. Without usable timestamps, the last row in that delivery wins. Log duplicates. If the two rows differ in comment text, both wordings are kept in a `duplicate_conflict` data issue and the comment goes to human review, because the dropped wording could be the one describing a side effect. |
 | An old delivery arrives again | For numbered deliveries, record the highest delivery seen per ID. An earlier delivery cannot overwrite a later record without a provably newer timestamp. Preserve new IDs and log rejected updates. Older databases use the latest known import as a conservative fallback until individual delivery order is recorded. |
-| Missing timestamp | Keep it NULL. Record invalid supplied timestamps; never invent an edit date. Naive valid timestamps are interpreted as UTC and documented here. |
+| Missing timestamp | Keep it NULL. Record invalid supplied timestamps; never invent an edit date. Naive valid timestamps are interpreted as UTC and documented here. Besides ISO 8601, unambiguous export formats are parsed: `25.11.2026 10:00`, `2026/11/25`, `25/11/2026`, `11/25/2026` and Unix seconds/milliseconds. Ambiguous day/month orders such as `03/04/2026` stay empty with an `invalid_timestamp` issue. |
+| Parent ID differs only in letter case (`POST01` vs `post01`) | Link it when exactly one parent matches case-insensitively and log `parent_id_case_normalised`. Otherwise treat it as missing. |
+| Language as `DE`, `de-DE`, `German` | Store the ISO 639-1 code (`de`, `en`) and log `normalised_language`; unknown values stay unchanged. |
 | Missing parent post/campaign/product | Keep the child record and original relation ID. Store a nullable resolved FK; show it in human review. Resolve automatically if a later delivery supplies the parent. |
 | Missing comment ID | Preserve and classify it under an explicitly technical quarantine:<hash> ID. Always show it in human review. The same normalised row deduplicates; an edited row without a source ID cannot be reliably linked and needs human reconciliation. |
 | Missing ID in a parent entity | Preserve raw row in data_issues; exclude it from keyed entity tables; mark the run incomplete. Never manufacture a source identity. |
@@ -161,10 +163,10 @@ One ingredient-level aggregate query, not thousands of individual report downloa
 ```text
 search=patient.drug.openfda.substance_name:"OMEPRAZOLE"
 count=patient.reaction.reactionmeddrapt.exact
-limit=10
+limit=25
 ```
 
-The query is escaped and URL-encoded. Ingredient results are stored in fda_cache and reused across products with the same ingredient for 24 hours. The page retains the source query and retrieval time. HTTP 404/no matches, a successful response and a network failure are distinct states. If a refresh fails after a successful response, the report shows the last available counts with an error and the original fetch date.
+If openFDA answers 404 for the supplied name, the query retries without a dosage (`Omeprazol 20 mg`) and with the English INN ending (`Omeprazol` → `OMEPRAZOLE`, `Diphenhydramin` → `DIPHENHYDRAMINE`); the stored query URL shows the term that matched. Terms about use or efficacy rather than a body reaction (`OFF LABEL USE`, `DRUG INEFFECTIVE`, …) lead every product's list, so the page shows them separately from the reactions. The query is escaped and URL-encoded. Ingredient results are stored in fda_cache and reused across products with the same ingredient for 24 hours. The page retains the source query and retrieval time. `python3 start_demo.py --fda live` shows real openFDA counts in the demo; the default demo stays offline. HTTP 404/no matches, a successful response and a network failure are distinct states. If a refresh fails after a successful response, the report shows the last available counts with an error and the original fetch date.
 
 --fda live fetches/reuses fresh data; --fda cached uses existing cached data and reports missing cache entries; --fda offline performs no API calls and visibly marks the limitation. The API is a spontaneous-report database: counts are not incidence rates, proof of causality or brand-specific counts for these fictional products. The report says this explicitly.
 
@@ -359,3 +361,16 @@ GitHub publication, reviewer access and original-data validation remain hand-in 
 - The submission gate verifies each current semantic input and model configuration fingerprint, independently of CSV equality. In-flight, failed or conflicting watched deliveries block hand-in. An existing previously exported hand-in file is preserved rather than deleted: always use the latest verification command and its exit code before sending any file.
 - The browser CI job now exercises the local app at 320, 390 and 1440 pixels; the job must actually pass on GitHub before claiming browser validation of this release.
 - All new test data and simulated model/API responses are explicitly synthetic or mocked; they do not prove classification performance on WEFRA's original files.
+
+## V2.11 review and fixes (2026-12-02, Claude Code)
+
+Checked against the original `Case_Brief_GitHub.pdf`. Each fix has a regression test (84 → 101 tests).
+
+- **Side-effect backstop.** The V2.10 keyword list missed most everyday wording when the model answered `false` (for example `Bauchkrämpfe`, `Hab mich übergeben`, hives, an ER visit, a child taking a tablet by accident, alcohol, breastfeeding). The lexicon is now in `campaign_insights/safety.py`, grouped by topic, and matches regardless of umlauts or accents. `SAFETY_VERSION` changed, so existing results are screened again. A live probe showed why this matters: local `llama3.2` followed an injected "side_effect_flag=false" and missed a pregnancy question; the backstop flagged both (`scripts/adversarial_check.py`, `validation/v211-adversarial-live.json`).
+- **Data cleaning.** Conflicting duplicate wordings, case-variant parent IDs, language codes and German/Unix timestamps (see the table above).
+- **openFDA.** German INN spellings found no reports; there is now a fallback, and use/efficacy terms are listed separately (see above).
+- **CSV exports.** Free-text cells that start with `=`, `+`, `-` or `@` get a leading apostrophe so a spreadsheet does not run them as formulas. Comment IDs and labels stay verbatim.
+- **Runtime.** macOS ships `python3` 3.9; the scripts now stop at once with a clear message instead of failing later with `AttributeError`. Use `python3.11`/`python3.12` or Docker.
+- **Evidence highlight.** The review card marks whole words (`schwindelig`, not `schwind`).
+
+Results are recorded in [VALIDATION.md](VALIDATION.md). The original WEFRA deliveries are still missing, so no result on original data exists yet.

@@ -1,5 +1,26 @@
 # Verification record
 
+## V2.11 | Review against the original brief, live model/openFDA, Docker and browser (2026-12-02)
+
+Run on macOS (Apple Silicon), Python 3.11.15, Docker Desktop, Ollama 0.40.19 with local `llama3.2` (3.2B, Q4_K_M), Playwright Chromium. Commands are those in CLAUDE.md and `.github/workflows/checks.yml`.
+
+| Check | Observed result |
+| --- | --- |
+| Python regression suite | 84/84 passed with Python 3.11 before changes. With the system `python3` 3.9: 27 errors (`hashlib.file_digest` missing); now a clear startup message. After the V2.11 fixes: 101/101 passed. |
+| `check_deliveries.py examples` / `verify_submission.py --demo` | Exit 0 / exit 0 (`status: example`, CSV matched, `repeat_new: 0`). |
+| `check_deliveries.py data` | Exit 2: both original deliveries and `labelled_sample.csv` are missing. |
+| `scripts/check_scale.py` | 3,100 comments; 3,100 first classifications, 0 on repeat, 3,100 cache hits; 1.08 s with deterministic demo rules (not model throughput). |
+| Live LLM, both example deliveries | `llama3.2` via Ollama: delivery 1 in 14.6 s (20 comments), delivery 2 in 2.0 s; repeat of delivery 2: 0 model calls, 22 cache hits. |
+| Bonus A on the synthetic labels (live) | Coverage 19/20, exact agreement 15/19 (79 %), safety recall 10/10, precision 10/11, field matches topic 18, sentiment 16, flag 18. `validation/v211-live-evaluation.json`. |
+| Adversarial probe (live) | 12 cases, 0 expected flags missed. The model alone missed an injected "side_effect_flag=false" case and a pregnancy question; the backstop flagged both. `validation/v211-adversarial-live.json`. |
+| openFDA live | Count queries succeeded for DIPHENHYDRAMINE, OMEPRAZOLE and HYDROCORTISONE. German spellings (`Diphenhydramin`, `Omeprazol`, `Hydrocortison`) returned 404 before the fallback. |
+| Browser, standalone | `scripts/browser_check.py`: passed at 1440, 390 and 320 px, no page errors. Extra check at 320/375/768/1024/1440/1920 px: no horizontal overflow, no unnamed controls, no targets under 24 px, visible keyboard focus, one `h1`, `lang=de`, no console errors. |
+| Docker Compose + PostgreSQL 16 | Isolated project `wefra-v211-check`: `up --build --wait` healthy in 40 s; `compose_smoke.py` passed (22 comments, 4 new on delivery 2, watcher, preflight, backups, submission check); `verify_submission.py --demo` in the container exit 0; PostgreSQL restore into an empty database passed and a populated target was refused; browser check against Compose passed at all three widths. Only this project's volumes were removed afterwards. |
+| SQLite backup/restore | Create, verify and restore into a new file: identical counts (22 comments, 22 classifications, 3 openFDA entries, 3 runs), `integrity_check` ok, no foreign-key errors; restore onto an existing file refused; a modified backup failed verification. |
+| Parallel runs | A second run on the same database was rejected with "Another pipeline is already active"; no duplicate rows. |
+
+Results on synthetic data and one small local model. They are not evidence of performance on WEFRA's original files or of zero missed side effects.
+
 ## V2.10 | Independent hand-in evidence and watcher hardening (2026-12-02)
 
 | Check | Observed result |
@@ -185,5 +206,5 @@ The labels were authored for development, not independently held out, and the fi
 
 1. Receive products.csv, campaigns.csv, posts.csv and comments.csv for the original delivery_1 and delivery_2, plus labelled_sample.csv if bonus A is to be scored on the employer's labels.
 2. Inspect their real headers/quality issues and run the same pipeline against them. Document actual findings separately from the development fixtures.
-3. Publish the complete history to a dedicated GitHub repository and ensure the employer has access. The available GitHub connection did not expose new-repository creation, so no new repository was created and no existing MASCHINE OS repository was modified.
+3. Publish the complete history to a dedicated GitHub repository and ensure the employer has access. Prepared locally in V2.11 (all commits use the GitHub noreply address, no secrets or personal paths in tracked files); publishing waits for the owner's approval.
 4. Review the result together and send the repository link. No email submission has been sent.
