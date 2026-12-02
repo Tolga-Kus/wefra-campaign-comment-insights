@@ -30,7 +30,7 @@ _TERMS: dict[str, tuple[str, ...]] = {
                   r"constipat", r"mundtrocken", r"trockene[nr]? mund", r"dry mouth", r"appetit",
                   r"mir (war|ist|wurde|wird) (so |total |richtig |ganz )?schlecht", r"schlecht geworden",
                   r"ging (es )?mir (so |total |richtig )?schlecht"),
-    "nervous": (r"schwind", r"dizz", r"ohnma", r"faint", r"kopfschmerz", r"headache", r"migran", r"migrain",
+    "nervous": (r"schwind", r"dizz", r"ohnma", r"faint", r"kopfschmerz", r"kopfweh", r"\bweh\b", r"headache", r"migran", r"migrain",
                 r"benommen", r"drows", r"groggy", r"verkatert", r"\bkater\b", r"hangover", r"mude", r"muede",
                 r"\btired", r"albtraum", r"alptraum", r"nightmare", r"vivid dream", r"schlafwandel",
                 r"sleepwalk", r"verwirr", r"confus", r"halluz", r"hallucin", r"gedachtnis", r"memory",

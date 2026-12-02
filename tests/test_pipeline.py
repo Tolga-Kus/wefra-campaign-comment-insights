@@ -232,3 +232,23 @@ class FDATests(unittest.TestCase):
         self.assertEqual(result["fetched"],0)
 
 if __name__=="__main__":unittest.main()
+
+
+class TimestampFormatTests(unittest.TestCase):
+    """Regression V2.11: German, slash and Unix timestamps were stored as empty edited_at/created_at."""
+
+    def test_unambiguous_export_formats_are_parsed_to_utc(self):
+        from campaign_insights.ingest import timestamp
+        expected = "2026-11-25T10:00:00+00:00"
+        for raw in ("2026-11-25T10:00:00Z", "25.11.2026 10:00", "25.11.2026 10:00:00", "2026/11/25 10:00",
+                    "25/11/2026 10:00", "11/25/2026 10:00", "1795600800", "1795600800000"):
+            self.assertEqual(timestamp(raw), expected, raw)
+        self.assertEqual(timestamp("25.11.2026"), "2026-11-25T00:00:00+00:00")
+
+    def test_ambiguous_or_invalid_values_stay_empty(self):
+        from campaign_insights.ingest import timestamp
+        for raw in ("03/04/2026", "31.02.2026", "yesterday", "12", "99999999999999999999"):
+            self.assertIsNone(timestamp(raw), raw)
+
+    def test_backstop_knows_kopfweh(self):
+        self.assertTrue(safety_backstop(GOOD, "EDIT3 Kopfweh")["side_effect_flag"])
