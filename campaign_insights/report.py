@@ -157,16 +157,22 @@ def _csv_text(columns, rows):
     writer.writerows(rows)
     return stream.getvalue()
 
+FORMULA_START=("=","+","-","@","\t","\r")
+
+def safe_cell(value):
+    """Keep spreadsheet apps from executing free text such as =HYPERLINK(...) (OWASP CSV injection)."""
+    return "'"+value if isinstance(value,str) and value.startswith(FORMULA_START) else value
+
 def csv_classifications(rows):
-    """Preserve the case brief's five fields and exact column names."""
+    """Preserve the case brief's five fields and exact column names; IDs and labels stay verbatim."""
     return _csv_text(COLUMNS,(
-       (row["id"],row["topic"],row["sentiment"],str(row["side_effect_flag"]).lower(),row["reason"])
+       (row["id"],row["topic"],row["sentiment"],str(row["side_effect_flag"]).lower(),safe_cell(row["reason"]))
        for row in rows))
 
 def csv_reviews(events):
     """Export the version-bound human decisions as their own CSV."""
     return _csv_text(REVIEW_COLUMNS,(
-        (row.get("id"),*(row.get(key) for key in REVIEW_COLUMNS[1:])) for row in events))
+        (row.get("id"),row.get("comment_id"),*(safe_cell(row.get(key)) for key in REVIEW_COLUMNS[2:])) for row in events))
 
 def csv_campaign_metrics(rows, data_origin):
     """Aggregate campaign KPIs for a BI tool without including comment text."""
@@ -180,7 +186,7 @@ def csv_campaign_metrics(rows, data_origin):
         counts["flagged"] += int(row["side_effect_flag"] and sentiment != "awaiting_analysis")
         counts["open_reviews"] += int(row["review_open"])
     return _csv_text(CAMPAIGN_COLUMNS,(
-        (*identity,*(counts[key] for key in CAMPAIGN_COLUMNS[4:-1]),data_origin)
+        (*(safe_cell(value) for value in identity),*(counts[key] for key in CAMPAIGN_COLUMNS[4:-1]),data_origin)
         for identity,counts in groups.items()))
 
 def export_results(conn,output_dir):

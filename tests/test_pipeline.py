@@ -1,4 +1,5 @@
 import csv
+import io
 import json
 import shutil
 import tempfile
@@ -283,3 +284,25 @@ class EvidenceTests(unittest.TestCase):
         text = "Seit der Einnahme ist mir schwindelig und übel."
         start = text.index("schwind")
         self.assertEqual(whole_words(text, start, start + len("schwind")), "schwindelig")
+
+
+class CsvInjectionTests(unittest.TestCase):
+    """Regression V2.11: spreadsheet formulas from untrusted text reached the exported CSV cells."""
+
+    def test_free_text_cells_cannot_start_a_formula(self):
+        from campaign_insights.report import csv_classifications, csv_reviews
+        rows = [{"id": "c1", "topic": "other", "sentiment": "neutral", "side_effect_flag": False,
+                 "reason": '=HYPERLINK("http://x","click")'}]
+        exported = list(csv.reader(io.StringIO(csv_classifications(rows))))
+        self.assertEqual(exported[1], ["c1", "other", "neutral", "false", '\'=HYPERLINK("http://x","click")'])
+        event = {"id": 1, "comment_id": "c1", "version_id": 1, "decision": "confirmed", "reviewer": "@SUM(A1)",
+                 "note": "+1 ok", "created_at": "t"}
+        from campaign_insights.report import REVIEW_COLUMNS
+        cells = dict(zip(REVIEW_COLUMNS, list(csv.reader(io.StringIO(csv_reviews([event]))))[1]))
+        self.assertEqual((cells.get("reviewer"), cells.get("note")), ("'@SUM(A1)", "'+1 ok"))
+
+    def test_plain_values_and_ids_are_unchanged(self):
+        from campaign_insights.report import csv_classifications
+        rows = [{"id": "-007", "topic": "effect", "sentiment": "positive", "side_effect_flag": True, "reason": "Works - mostly."}]
+        self.assertEqual(list(csv.reader(io.StringIO(csv_classifications(rows))))[1],
+                         ["-007", "effect", "positive", "true", "Works - mostly."])
