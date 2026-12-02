@@ -1,9 +1,11 @@
-Campaign Comment Insights – Version 2.10
+Campaign Comment Insights – Version 2.11
 
 Demo nach einem GitHub-Checkout
 Öffne das Terminal im Projektordner und starte python3 start_demo.py.
 Der Befehl erzeugt die Demo mit beiden Lieferungen und dem Wiederholungsnachweis
 und öffnet http://127.0.0.1:8000. Beenden mit Strg+C.
+Benötigt Python 3.11+. Auf macOS ist python3 oft 3.9: dann python3.11 oder python3.12 verwenden.
+Mit python3 start_demo.py --fda live zeigt die Demo echte openFDA-Zahlen.
 Für die statische Demo starte python3 start_demo.py --prepare-only.
 Der erzeugte Bericht liegt unter output/demo/report.html.
 
