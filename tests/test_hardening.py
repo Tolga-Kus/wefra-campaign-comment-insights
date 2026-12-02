@@ -143,3 +143,21 @@ class HardeningTests(unittest.TestCase):
                 conn.execute("UPDATE fda_cache SET error='refresh failed'")
             self.assertTrue(all(not cache_is_fresh(row) for row in conn.execute("SELECT * FROM fda_cache")))
             self.assertGreater(enrich(conn,mode="cached")["failures"],0)
+
+
+class RuntimeGuardTests(unittest.TestCase):
+    """Regression V2.11: macOS python3 3.9 crashed later with AttributeError (hashlib.file_digest)."""
+
+    def test_old_python_is_rejected_with_a_readable_reason(self):
+        from campaign_insights import unsupported_runtime
+        reason = unsupported_runtime(python=(3, 9), sqlite=(3, 45))
+        self.assertIn("3.11+", reason)
+        self.assertIn("3.9", reason)
+
+    def test_old_sqlite_is_rejected(self):
+        from campaign_insights import unsupported_runtime
+        self.assertIn("SQLite 3.35+", unsupported_runtime(python=(3, 12), sqlite=(3, 31)))
+
+    def test_supported_runtime_passes(self):
+        from campaign_insights import unsupported_runtime
+        self.assertIsNone(unsupported_runtime(python=(3, 11), sqlite=(3, 35)))
