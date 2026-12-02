@@ -15,7 +15,7 @@ def ingredient_key(value):
     return " ".join((value or "").split()).upper()
 
 REACTION_LIMIT=25
-DOSAGE=re.compile(r"\s*\d+(?:[.,]\d+)?\s*(?:MG|G|MCG|µG|ML|%)(?=\s|$)")
+DOSAGE=re.compile(r"\s*\d+(?:[.,]\d+)?\s*(?:MG|G|MCG|[µΜ]G|ML|%)(?=\s|$)")
 GERMAN_INN_ENDING=re.compile(r"(?:IN|OL|ON)$")
 # MedDRA terms about use or efficacy, not about a reaction in the body. Kept, but shown separately.
 NON_REACTION_TERMS=frozenset({
@@ -97,6 +97,9 @@ def enrich(conn,mode="live",ttl_hours=24):
                 try:
                     response=request_json(url,timeout=20)
                     status="ok"
+                    if isinstance(response,dict) and response.get("results")==[] and term!=query_terms(ingredient)[-1]:
+                        status="no_matches"
+                        continue  # openFDA can answer 200 with no results; try the next spelling
                     break
                 except RequestError as exc:
                     if exc.status!=404:

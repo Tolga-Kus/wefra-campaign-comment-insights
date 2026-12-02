@@ -49,7 +49,10 @@ class PipelineTests(unittest.TestCase):
         self.assertIsNone(conn.execute("SELECT 1 FROM data_issues WHERE issue='duplicate_conflict' AND record_id='d2'").fetchone())
         rows={r["id"]:r for r in report_data(conn)["rows"]}
         self.assertTrue(rows["d1"]["duplicate_conflict"]);self.assertTrue(rows["d1"]["needs_review"])
-        self.assertFalse(rows["d2"]["duplicate_conflict"]);conn.close()
+        self.assertFalse(rows["d2"]["duplicate_conflict"])
+        # The kept wording "Super Produkt" is harmless; the dropped one names nausea, so the export must flag it.
+        self.assertTrue(rows["d1"]["side_effect_flag"]);self.assertEqual(rows["d1"]["topic"],"side_effect")
+        self.assertIn("übel",rows["d1"]["reason"]);conn.close()
     def test_parent_ids_differing_only_in_case_are_linked_and_reported(self):
         header=["comment_id","post_id","text","language","created_at","edited_at"]
         self.write_rows("comments.csv",[header,["e1"," POST01 ","Gut","DE","2026-11-20T09:00:00Z",""],
@@ -306,3 +309,24 @@ class CsvInjectionTests(unittest.TestCase):
         rows = [{"id": "-007", "topic": "effect", "sentiment": "positive", "side_effect_flag": True, "reason": "Works - mostly."}]
         self.assertEqual(list(csv.reader(io.StringIO(csv_classifications(rows))))[1],
                          ["-007", "effect", "positive", "true", "Works - mostly."])
+
+
+class ReviewFindingTests(unittest.TestCase):
+    """Regression V2.11 review round 2."""
+
+    def test_backstop_covers_tolerance_and_malaise_wording(self):
+        for text in ("Ich habe es nicht vertragen", "Ich vertrage das Mittel nicht", "Hab es nicht vertragen",
+                     "I couldn't tolerate it", "Mir ist flau", "Mir ging es danach richtig mies",
+                     "Es hat mir nicht gut getan", "Ich konnte nicht schlafen", "insomnia", "Schlaflosigkeit",
+                     "lightheaded", "Atembeschwerden", "Gewichtszunahme", "Kreislaufprobleme"):
+            self.assertTrue(safety_backstop(GOOD, text)["side_effect_flag"], text)
+
+    def test_decomposed_umlauts_still_match(self):
+        import unicodedata
+        for text in ("Übelkeit nach Einnahme", "Müde den ganzen Tag"):
+            self.assertTrue(safety_backstop(GOOD, unicodedata.normalize("NFD", text))["side_effect_flag"], text)
+
+    def test_everyday_phrases_do_not_flood_the_review_list(self):
+        for text in ("Guten Appetit!", "Eine Taube saß am Fenster", "Ich nehme es zusammen mit meinem Frühstück",
+                     "What a beautiful interaction with fans"):
+            self.assertFalse(safety_backstop(GOOD, text)["side_effect_flag"], text)

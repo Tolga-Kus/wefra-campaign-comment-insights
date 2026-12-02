@@ -17,7 +17,7 @@ from dataclasses import dataclass
 _TERMS: dict[str, tuple[str, ...]] = {
     "explicit": (r"nebenwirk", r"side[ -]?effects?", r"adverse", r"reaktion", r"\breag", r"\breakt",
                  r"reaction", r"\breact", r"allerg", r"anaphyla", r"unvertrag", r"intoleran",
-                 r"vertrag(e|t)? (es|ich|das|sie) nicht", r"didn'?t agree", r"did not agree"),
+                 r"vertrag\w* .{0,30}nicht", r"nicht (gut |mehr )?vertrag", r"could(n'?t| not) tolerate", r"didn'?t agree", r"did not agree"),
     "skin": (r"ausschlag", r"rash", r"juck", r"itch", r"\brot(e|en|er|es)?\b", r"gerotet", r"rotung",
              r"redness", r"hives", r"quaddel", r"nessel", r"urti[ck]ari", r"reizung", r"irritat",
              r"blaschen", r"blister", r"\bsting", r"brenn", r"burn", r"pustel", r"pickel", r"\bakne",
@@ -27,7 +27,8 @@ _TERMS: dict[str, tuple[str, ...]] = {
                   r"vomit", r"threw up", r"throw(ing)? up", r"bauchweh", r"bauchschmerz", r"bauchkrampf",
                   r"magenschmerz", r"magenprobl", r"stomach (ache|pain|upset|cramp)", r"upset stomach",
                   r"stomach is upset", r"blahung", r"bloat", r"durchfall", r"diarrh", r"verstopf",
-                  r"constipat", r"mundtrocken", r"trockene[nr]? mund", r"dry mouth", r"appetit",
+                  r"constipat", r"mundtrocken", r"trockene[nr]? mund", r"dry mouth", r"appetitlos", r"kein(en)? appetit",
+                  r"no appetite", r"loss of appetite", r"appetite loss", r"lost my appetite", r"\bflau\b",
                   r"mir (war|ist|wurde|wird) (so |total |richtig |ganz )?schlecht", r"schlecht geworden",
                   r"ging (es )?mir (so |total |richtig )?schlecht"),
     "nervous": (r"schwind", r"dizz", r"ohnma", r"faint", r"kopfschmerz", r"kopfweh", r"\bweh\b", r"headache", r"migran", r"migrain",
@@ -35,17 +36,18 @@ _TERMS: dict[str, tuple[str, ...]] = {
                 r"\btired", r"albtraum", r"alptraum", r"nightmare", r"vivid dream", r"schlafwandel",
                 r"sleepwalk", r"verwirr", r"confus", r"halluz", r"hallucin", r"gedachtnis", r"memory",
                 r"krampf", r"cramp", r"seizure", r"zitter", r"tremor", r"\bshak", r"kribbel", r"tingl",
-                r"taub", r"numb", r"seh(storung|en verschwomm)", r"verschwommen", r"blurr", r"tinnitus",
-                r"ohrensaus", r"ringing in", r"augen tran", r"eyes? (are )?water"),
+                r"\btaub\b", r"taubheit", r"\btaube[nrs]? (finger|hand|hande|fuss|fusse|zunge|lippen?|haut)", r"numb", r"seh(storung|en verschwomm)", r"verschwommen", r"blurr", r"tinnitus",
+                r"ohrensaus", r"ringing in", r"augen tran", r"eyes? (are )?water", r"lightheaded", r"light-headed",
+                r"schlaflos", r"insomnia", r"nicht (mehr )?(ein|durch)?schlafen", r"kreislauf"),
     "mood": (r"\bangst", r"anxi", r"panik", r"panic", r"unruh", r"restless", r"nervos", r"depress",
              r"traurig", r"suizid", r"suicid", r"mood swing", r"stimmungsschwank"),
     "heart_breath": (r"herzras", r"herzklopf", r"herzstolper", r"palpita", r"heart (is )?(racing|pounding|rate)",
-                     r"blutdruck", r"blood pressure", r"atemnot", r"kurzatm", r"shortness of breath",
+                     r"blutdruck", r"blood pressure", r"atemnot", r"atembeschwer", r"kurzatm", r"shortness of breath",
                      r"breath", r"chest", r"brustschmerz", r"druck auf"),
-    "general": (r"fieber", r"fever", r"schwitz", r"sweat", r"hitzewall", r"hot flash", r"zugenommen",
+    "general": (r"fieber", r"fever", r"schwitz", r"sweat", r"hitzewall", r"hot flash", r"zugenommen", r"gewichtszunahme",
                 r"weight gain", r"gelenk", r"joint pain", r"muskel", r"muscle", r"schmerz", r"\bpain",
                 r"\baches?\b", r"\bhurt", r"tut (so )?weh", r"\bsick\b", r"\bill\b", r"unwell", r"unwohl",
-                r"\bkrank\b", r"krank geworden", r"blut", r"bleed", r"verschlimm", r"worse", r"schlimmer",
+                r"\bkrank\b", r"krank geworden", r"\bmies\b", r"nicht gut getan", r"nicht gut bekommen", r"blut", r"bleed", r"verschlimm", r"worse", r"schlimmer",
                 r"\bweird\b", r"komisch", r"seltsam", r"strange", r"fuhle mich (nicht gut|schlecht|krank)",
                 r"(felt|feel|feeling) (terrible|awful|off|sick|unwell|ill|strange)", r"hard to swallow",
                 r"difficulty swallowing", r"schluckbeschwer"),
@@ -56,8 +58,10 @@ _TERMS: dict[str, tuple[str, ...]] = {
                  r"my (son|daughter|kid|child|toddler)", r"kiddo", r"zu viele", r"zu viel genommen",
                  r"too many", r"too much", r"doppelte dosis", r"double dose", r"uberdos", r"ueberdos",
                  r"overdos", r"vergift", r"poison", r"alkohol", r"alcohol", r"\bwein\b", r"\bwine\b",
-                 r"\bbier\b", r"\bbeer\b", r"zusammen mit", r"together with", r"combined with", r"kombinier",
-                 r"with my other", r"wechselwirk", r"interact", r"schwanger", r"pregnan", r"stillzeit",
+                 r"\bbier\b", r"\bbeer\b", r"zusammen mit (alkohol|wein|bier|(anderen?|meine[nmrs]?) (tablette|medikament|mittel|pille|arznei))",
+                 r"(together|combined) with (alcohol|wine|beer|(my )?(other )?(meds|medication|pills|tablets|drugs))",
+                 r"kombinier", r"with my other", r"wechselwirk", r"interact\w* with (my|other|meine)",
+                 r"drug interaction", r"interagier", r"schwanger", r"pregnan", r"stillzeit",
                  r"\bstille\b", r"\bstillen\b", r"breastfeed", r"nursing"),
 }
 
@@ -97,7 +101,10 @@ class SafetyLexicon:
     """Drop-in for the former compiled regex: ``search(text)`` returns a match or ``None``."""
 
     def search(self, text: str) -> SafetyMatch | None:
-        found = PATTERN.search(fold(text or ""))
+        # Compose decomposed umlauts first (U + combining diaeresis); pipeline text is NFC already,
+        # so positions still point into the stored comment.
+        text = unicodedata.normalize("NFC", text or "")
+        found = PATTERN.search(fold(text))
         return SafetyMatch(text, found.start(), found.end()) if found else None
 
 

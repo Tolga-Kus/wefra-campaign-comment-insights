@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .db import classification_input, comment_rows
+from .safety import SAFETY
 
 TABLES = ("products", "campaigns", "posts", "comments")
 NUMBERED_DELIVERY = re.compile(r"delivery_([0-9]{1,18})", re.IGNORECASE)
@@ -287,6 +288,7 @@ def ingest(conn, folder: str | Path, run_id: int) -> dict:
                         # The dropped wording may be the one describing a side effect: keep it visible.
                         issue(conn,run_id,table,number,ident,"duplicate_conflict",json.dumps(
                             {"stored_text":existing["text"],"duplicate_text":row["text"],
+                             "safety_term":next((m.group() for m in map(SAFETY.search,(existing["text"],row["text"])) if m),None),
                              "rule":"newer timestamp wins, otherwise last row wins; human review required"},
                             ensure_ascii=False))
                 seen.add(ident)

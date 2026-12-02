@@ -171,6 +171,7 @@ class OpenFdaTermTests(unittest.TestCase):
         self.assertEqual(query_terms("Diphenhydramin"), ["DIPHENHYDRAMIN", "DIPHENHYDRAMINE"])
         self.assertEqual(query_terms("Omeprazol 20 mg"), ["OMEPRAZOL 20 MG", "OMEPRAZOL", "OMEPRAZOLE"])
         self.assertEqual(query_terms("HYDROCORTISONE"), ["HYDROCORTISONE"])
+        self.assertEqual(query_terms("Hydrocortisone 500µg"), ["HYDROCORTISONE 500ΜG", "HYDROCORTISONE"])
 
     def test_not_found_falls_back_to_english_term_and_records_the_query(self):
         from campaign_insights.http import RequestError
@@ -184,6 +185,8 @@ class OpenFdaTermTests(unittest.TestCase):
                 calls.append(url)
                 if "HYDROCORTISONE%22" in url:
                     return REACTIONS
+                if len(calls) == 1:  # openFDA may also answer 200 with no results
+                    return {"results": []}
                 raise RequestError("not found", status=404)
 
             with patch("campaign_insights.fda.request_json", side_effect=fake):
