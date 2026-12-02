@@ -1,0 +1,34 @@
+{
+  "input_ready": false,
+  "data_kind": "missing",
+  "deliveries": [
+    {
+      "folder": "delivery_1",
+      "missing_files": [
+        "products.csv",
+        "campaigns.csv",
+        "posts.csv",
+        "comments.csv"
+      ],
+      "previous_delivery_status": null,
+      "status": "missing"
+    },
+    {
+      "folder": "delivery_2",
+      "missing_files": [
+        "products.csv",
+        "campaigns.csv",
+        "posts.csv",
+        "comments.csv"
+      ],
+      "previous_delivery_status": "missing",
+      "status": "missing"
+    }
+  ],
+  "labelled_sample": {
+    "filename": "labelled_sample.csv",
+    "required": false,
+    "status": "missing"
+  },
+  "archives": []
+}

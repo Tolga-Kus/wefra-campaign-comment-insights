@@ -6,10 +6,9 @@ import io
 import json
 import os
 import tempfile
-from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from .db import comment_rows
-from .fda import ingredient_key,now
+from .fda import ingredient_key,now,cache_is_fresh
 from .llm import SAFETY
 from .reviews import review_state, version_history
 
@@ -110,14 +109,10 @@ def report_data(conn,summary=None):
         row["evidence"] = match.group() if match else None
         rows.append(row)
     fda={}
-    cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
     for source in conn.execute("SELECT * FROM fda_cache"):
         row = dict(source)
         row["reactions"] = json.loads(row.pop("reactions_json"))
-        try:
-            row["stale"] = datetime.fromisoformat(row["fetched_at"]) < cutoff
-        except (ValueError,TypeError):
-            row["stale"] = True
+        row["stale"] = not cache_is_fresh(row)
         fda[row["ingredient"]] = row
     products=[]
     for p in conn.execute("SELECT id,name,active_ingredient FROM products ORDER BY name"):

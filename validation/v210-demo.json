@@ -1,0 +1,45 @@
+{
+  "status": "example",
+  "origin": "synthetic",
+  "run_status": "demo",
+  "inbox_pending": false,
+  "delivered": {
+    "first": 1,
+    "second": 2,
+    "replay": {
+      "id": 3,
+      "reused": 22
+    }
+  },
+  "csv": {
+    "status": "matched",
+    "columns": [
+      "comment_id",
+      "topic",
+      "sentiment",
+      "side_effect_flag",
+      "reason"
+    ],
+    "records": 22,
+    "expected_sha256": "f73417de1227506289d8820d9465b81541b31219f9cab84869d880a2ea0123fd"
+  },
+  "labels": null,
+  "model": {
+    "real": 0,
+    "demo": 22,
+    "verified": 22,
+    "total": 22
+  },
+  "openfda": {
+    "checked": 0,
+    "total": 3
+  },
+  "demo_verification": "passed",
+  "analyses": {
+    "first_new": 20,
+    "second_new": 4,
+    "second_reused": 18,
+    "repeat_new": 0,
+    "repeat_reused": 22
+  }
+}

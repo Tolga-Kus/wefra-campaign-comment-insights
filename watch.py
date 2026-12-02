@@ -16,7 +16,7 @@ import time
 
 from campaign_insights.backups import BackupError, FILES, create_backup
 from campaign_insights.db import connect
-from campaign_insights.fda import now
+from campaign_insights.fda import now, live_cache_current
 from campaign_insights.ingest import DataError, TABLES, delivery_number, digest
 from campaign_insights.intake import ArchiveInputError, LABELS, inspect_archives, reference_input, resolve_delivery
 from campaign_insights.llm import Classifier, ModelError
@@ -239,6 +239,7 @@ def scan(args, classifier, db_target, previous, retry, state):
     present = set()
     earlier_unready = None
     replay_source = None
+    earlier_imported = False
     want_replay = getattr(args, "prove_replay", False)
     state.update(phase="scanning", active_delivery=None)
     archives = inspect_archives(args.inbox, state.archive_cache)
@@ -312,7 +313,23 @@ def scan(args, classifier, db_target, previous, retry, state):
                         failures += 1
                     continue
                 epoch = processing_epoch(conn, config)
-                if epoch is not None and completed(conn,key,fingerprint,digest([config, epoch])):
+                receipt_config = digest([config, epoch]) if epoch is not None else None
+                if receipt_config and completed(conn,key,fingerprint,receipt_config):
+                    latest_receipt = conn.execute("""SELECT content_hash FROM delivery_receipts
+                        WHERE source_key=? AND config_hash=? ORDER BY completed_at DESC, content_hash DESC LIMIT 1""",
+                        (key,receipt_config)).fetchone()
+                    if latest_receipt[0] != fingerprint:
+                        raise DataError("Eine ältere bereits verarbeitete Dateiversion wurde erneut bereitgestellt. Neueste Lieferung wiederherstellen oder Korrektur ausdrücklich als neue Lieferung einspielen.")
+                else:
+                    latest_receipt = None
+                # The earlier delivery may have been corrected in a previous scan
+                # while delivery 2 was absent or temporarily waiting on a retry.
+                recheck_second = False
+                if latest_receipt and folder.name.casefold() == "delivery_2":
+                    last_first = conn.execute("SELECT MAX(id) FROM runs WHERE LOWER(delivery)='delivery_1' AND status IN ('complete','demo','offline')").fetchone()[0]
+                    last_second = conn.execute("SELECT MAX(id) FROM runs WHERE LOWER(delivery)='delivery_2' AND status IN ('complete','demo','offline')").fetchone()[0]
+                    recheck_second = last_first is not None and (last_second is None or last_first > last_second)
+                if latest_receipt and not earlier_imported and not recheck_second and (args.fda != "live" or live_cache_current(conn)):
                     delivery.update(status="complete")
                     if want_replay and folder.name.casefold() == "delivery_2":
                         replay_source = folder, source
@@ -322,6 +339,7 @@ def scan(args, classifier, db_target, previous, retry, state):
                 summary = run(snapshot,db_target,args.output,classifier,args.fda,
                               max_new_comments=args.max_new_comments)
             imported = True
+            earlier_imported = True
             if summary["status"] == "incomplete":
                 raise PipelineError("Analyse oder openFDA-Abruf noch offen.")
             with closing(connect(db_target)) as conn:
@@ -372,12 +390,14 @@ def scan(args, classifier, db_target, previous, retry, state):
     counts = {name:sum(row["status"] == name for row in deliveries)
               for name in ("complete", "stabilising", "missing", "waiting_previous", "retry", "invalid")}
     previous_archives = state.state["archives"]
+    previous_deliveries = state.state["deliveries"]
     state.update(phase="attention" if failures or counts["retry"] else "waiting", deliveries=deliveries[-40:],
                  archives=archives.records[-40:],
                  counts=counts, labels=labels, backup=backup, last_scan_at=now())
     if (repaired or want_replay or not (args.output / "report.html").is_file()
             or any("run_id" in row for row in deliveries) or labels != previous_label
-            or backup != previous_backup or state.state["archives"] != previous_archives):
+            or backup != previous_backup or state.state["archives"] != previous_archives
+            or state.state["deliveries"] != previous_deliveries):
         try:
             with pipeline_lock(db_target), closing(connect(db_target)) as conn:
                 render_report(conn, args.output)

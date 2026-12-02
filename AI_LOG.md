@@ -106,3 +106,8 @@ Codex assisted with a follow-up review. The new tests reproduced three defects o
 ## One-shot intake and recovery in V2.9
 
 The review found that a one-shot scan could return success for a waiting delivery and that saved receipts prevented recovery of a missing working CSV. Added explicit incomplete exit status and checksum-verified local recovery. Added an opt-in automatic repeat for the accepted second delivery. Tests cover ZIP-only intake, restart without duplicate runs and rejection of an older copy after a correction.
+
+
+## V2.10 independent integrity checks
+
+AI-assisted source review identified stale receipt acceptance, incomplete replay after a baseline correction, skipped FDA refreshes on receipt reuse, invalid cache times, and a hand-in proof that did not independently verify every current input/configuration fingerprint. Regression cases use generated sample inputs and mocked providers. The automation state now prevents a hand-in during scans or after failed/conflicting deliveries. The local browser attempt was blocked by the environment (ERR_BLOCKED_BY_ADMINISTRATOR); a dedicated CI job is configured, not claimed as executed. No Docker executable was available.

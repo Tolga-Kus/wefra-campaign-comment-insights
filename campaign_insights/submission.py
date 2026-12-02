@@ -5,7 +5,9 @@ from hashlib import sha256
 import json
 from pathlib import Path
 
-from .report import COLUMNS, FINISHED_RUNS, csv_classifications
+from .report import COLUMNS, FINISHED_RUNS, csv_classifications, read_json_object
+from .db import classification_input
+from .ingest import digest
 
 
 def delivery_evidence(conn, origin, current_proof):
@@ -69,14 +71,28 @@ def submission_check(conn, data, output, evaluation=None):
     deliveries = delivery_evidence(conn, origin, current_proof)
     real = sum(row["status"] == "ok" and row["provider"] not in ("", "demo") for row in rows)
     demo = sum(row["status"] == "demo" for row in rows)
+    # Equal CSV bytes do not prove that the current text and model were analysed.
+    fingerprints = {r["comment_id"]: r for r in conn.execute(
+        "SELECT comment_id,input_hash,config_hash FROM classifications")}
+    verified = sum(bool(fingerprints.get(row["id"]) and
+        fingerprints[row["id"]]["input_hash"] == digest(classification_input(row)) and
+        fingerprints[row["id"]]["config_hash"] == summary.get("model_config_sha256")) for row in rows)
     enriched = sum(
-        bool(item["fda"] and item["fda"]["status"] in ("ok", "no_matches") and not item["fda"]["error"])
+        bool(item["fda"] and item["fda"]["status"] in ("ok", "no_matches") and not item["fda"]["error"] and not item["fda"]["stale"])
         for item in products
     )
+    automation = read_json_object(Path(output) / "automation.json") or {}
+    # No final hand-in while a scan is in flight, failed, or waiting on inputs.
+    inbox_pending = bool(automation and (
+        automation.get("phase") not in ("waiting", "stopped", "finished") or any(
+            isinstance(item, dict) and item.get("status") != "complete"
+            for item in (automation.get("deliveries") or [])
+        )
+    ))
     ready = bool(
-        origin == "supplied" and summary.get("status") == "complete"
+        origin == "supplied" and not inbox_pending and summary.get("status") == "complete"
         and deliveries["second"] and deliveries["replay"] and rows and real == len(rows)
-        and products and enriched == len(products) and export["status"] == "matched"
+        and verified == len(rows) and products and enriched == len(products) and export["status"] == "matched"
     )
     labels = None
     label_fields = ("labelled", "scored", "sample_kind")
@@ -84,9 +100,9 @@ def submission_check(conn, data, output, evaluation=None):
         labels = {key: evaluation[key] for key in label_fields}
     return {
         "status": "example" if origin == "synthetic" else "ready" if ready else "pending",
-        "origin": origin, "run_status": summary.get("status", "empty"),
+        "origin": origin, "run_status": summary.get("status", "empty"), "inbox_pending": inbox_pending,
         "delivered": deliveries, "csv": export, "labels": labels,
-        "model": {"real": real, "demo": demo, "total": len(rows)},
+        "model": {"real": real, "demo": demo, "verified": verified, "total": len(rows)},
         "openfda": {"checked": enriched, "total": len(products)},
     }
 

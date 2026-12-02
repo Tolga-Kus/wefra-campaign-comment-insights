@@ -691,6 +691,7 @@ function renderSubmission() {
   if (state.automation?.phase === "processing" || state.revision?.status === "running") {
     root.append(element("p","Ein neuer Import läuft. Die Nachweise zeigen den Stand des letzten geladenen Berichts.","notice"));
   }
+  if (check.inbox_pending) root.append(element("p","Im überwachten Eingang sind Lieferungen offen oder widersprüchlich. Abgabe gesperrt.","notice"));
   const {delivered,csv,model,openfda,labels} = check;
   const csvStatus = {matched:fmt.format(csv.records)+" Kommentare in fünf Spalten geprüft",
     missing:"Ergebnisdatei fehlt",unreadable:"Ergebnisdatei ist nicht lesbar",mismatch:"Ergebnisdatei weicht von der Datenbank ab"};
@@ -704,7 +705,9 @@ function renderSubmission() {
       " wiederverwendet in Lauf "+delivered.replay.id : "Wiederholung der vier CSV-Dateien für den aktuellen Stand steht aus",delivered.replay],
     ["Ergebnis-CSV",csvStatus[csv.status],csv.status === "matched" && csv.records > 0],
     ["Sprachmodell",fmt.format(model.real)+" von "+fmt.format(model.total)+" durch ein Sprachmodell analysiert"+
-      (model.demo ? " · "+fmt.format(model.demo)+" mit Demoregeln" : ""),model.total > 0 && model.real === model.total],
+      (model.demo ? " · "+fmt.format(model.demo)+" mit Demoregeln" : "")+
+      (model.verified !== undefined ? " · "+fmt.format(model.verified)+" aktuelle Eingabe-/Modell-Fingerabdrücke" : ""),
+      model.total > 0 && model.real === model.total && (model.verified ?? 0) === model.total],
     ["openFDA",fmt.format(openfda.checked)+" von "+fmt.format(openfda.total)+" Produkten mit geprüfter Abfrage",
       openfda.total > 0 && openfda.checked === openfda.total],
     ["Referenzlabels (optional)",labels ? fmt.format(labels.scored)+" von "+fmt.format(labels.labelled)+" vergleichbar" :

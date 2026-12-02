@@ -1,0 +1,7 @@
+{
+  "status": "blocked",
+  "error": "net::ERR_BLOCKED_BY_ADMINISTRATOR",
+  "ci_job": "browser",
+  "ci_execution": "pending",
+  "docker": "not_available"
+}

@@ -1,5 +1,24 @@
 # Verification record
 
+## V2.10 | Independent hand-in evidence and watcher hardening (2026-12-02)
+
+| Check | Observed result |
+| --- | --- |
+| Full Python regression suite | 84/84 passed (57.335 s), including seven new hardening tests. See `validation/v210-unit-tests.txt`. |
+| Historical input receipts | Older accepted copy detected and rejected; current hand-in blocked. |
+| Corrected baseline | Second delivery and replay automatically rechecked in the same or a subsequent scan. |
+| openFDA cache | Expired, future-dated, naive or failed lookups did not qualify; refresh reused unchanged model inputs. |
+| Independent fingerprints | CSV remained identical after simulated input/model metadata change; hand-in was nevertheless blocked. |
+| In-progress watcher | Starting, scanning, processing and failed states blocked hand-in. |
+| Scale | 3,100 synthetic comments; 3,100 first classifications, 0 repeat classifications, 3,100 cache hits. |
+| Local demo | 20 initial analyses, four new/changed, 18 reused; exact five-column CSV and 22 reused on replay. |
+| JavaScript/Python | Node syntax check and Python compilation passed. |
+| Browser | Attempted with Chromium/Playwright; local navigation blocked by environment (`ERR_BLOCKED_BY_ADMINISTRATOR`). Dedicated browser CI job configured, not run on GitHub. |
+| Docker/PostgreSQL | Docker executable unavailable here; current release not reverified on Compose. Earlier historical checks below remain historical. |
+| Original input | Preflight reports both four-file deliveries missing; optional labelled sample missing. No original-data model quality or openFDA live claim for this release. |
+
+All tests use synthetic samples or mocked providers. A passed finite test suite is not proof of zero possible defects, perfect adverse-event recall, or clinical validity.
+
 ## V2.9 | Intake automation
 
 Tests cover incomplete one-shot scans, checksum-backed CSV recovery without reimport, and preservation of a manually changed CSV. A ZIP-only inbox can produce and reuse the replay proof. An older copy of delivery 2 cannot certify a corrected import. The unchanged scale check reused all 3,100 example classifications. WEFRA originals and full browser and Docker checks are still pending.

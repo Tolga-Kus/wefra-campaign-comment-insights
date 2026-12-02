@@ -349,3 +349,13 @@ GitHub publication, reviewer access and original-data validation remain hand-in 
 - https://docs.ollama.com/api/chat
 - https://docs.ollama.com/linux
 - https://ollama.com/library/qwen2.5
+
+
+## V2.10 hardening (2026-12-02)
+
+- A historical receipt for a superseded copy of a delivery is no longer treated as current. Keep the latest accepted copy or submit an explicit later correction. Old receipts remain audit evidence.
+- When the first delivery changes, the watcher rechecks the second even if its own bytes did not change; this also works when the second arrives in a later scan. Unchanged model inputs retain their classifications.
+- A live watcher refreshes expired openFDA cache entries even when all CSVs were already imported. Failed, malformed, future-dated or older-than-24-hour entries do not satisfy the final hand-in check. Cached/offline viewing remains possible, but is not a substitute for fresh final evidence.
+- The submission gate verifies each current semantic input and model configuration fingerprint, independently of CSV equality. In-flight, failed or conflicting watched deliveries block hand-in. An existing previously exported hand-in file is preserved rather than deleted: always use the latest verification command and its exit code before sending any file.
+- The browser CI job now exercises the local app at 320, 390 and 1440 pixels; the job must actually pass on GitHub before claiming browser validation of this release.
+- All new test data and simulated model/API responses are explicitly synthetic or mocked; they do not prove classification performance on WEFRA's original files.

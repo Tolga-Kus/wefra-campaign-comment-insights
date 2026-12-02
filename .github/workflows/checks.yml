@@ -15,6 +15,36 @@ jobs:
       - run: python check_deliveries.py examples
       - run: python verify_submission.py --demo
       - run: python scripts/check_scale.py
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright==1.57.0
+      - run: python -m playwright install --with-deps chromium
+      - name: Run local UI smoke and responsive checks
+        run: |
+          python start_demo.py --prepare-only --output output/ci-browser
+          python app.py --output output/ci-browser --inbox examples --port 18765 > browser-server.log 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for i in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:18765/health; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:18765/health
+          python scripts/browser_check.py http://127.0.0.1:18765 --screenshot browser-desktop.png
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-evidence
+          path: |
+            browser-server.log
+            browser-desktop.png
+          if-no-files-found: warn
   postgres-compose:
     runs-on: ubuntu-latest
     steps:

@@ -19,6 +19,27 @@ def query_url(ingredient,limit=10):
     return API+"?"+urllib.parse.urlencode({"search":f'patient.drug.openfda.substance_name:"{escaped}"',
                 "count":"patient.reaction.reactionmeddrapt.exact","limit":limit})
 
+def cache_is_fresh(row, ttl_hours=24):
+    """Only a successful, timezone-aware, non-future fetch is fresh."""
+    if not row or row["status"] not in ("ok", "no_matches") or row["error"]:
+        return False
+    try:
+        fetched = datetime.fromisoformat(row["fetched_at"])
+        current = datetime.now(timezone.utc)
+        return fetched.tzinfo is not None and current - timedelta(hours=ttl_hours) <= fetched <= current
+    except (ValueError, TypeError, OverflowError):
+        return False
+
+
+def live_cache_current(conn):
+    """A watcher receipt does not waive the openFDA cache lifetime."""
+    ingredients = {ingredient_key(r[0]) for r in conn.execute("SELECT active_ingredient FROM products")}
+    return bool(ingredients) and "" not in ingredients and all(
+        cache_is_fresh(conn.execute("SELECT * FROM fda_cache WHERE ingredient=?", (ingredient,)).fetchone())
+        for ingredient in ingredients
+    )
+
+
 def enrich(conn,mode="live",ttl_hours=24):
     stats={"fetched":0,"cache_hits":0,"failures":0,"stale_cache_hits":0,
            "missing_ingredients":0,"mode":mode}
@@ -26,14 +47,9 @@ def enrich(conn,mode="live",ttl_hours=24):
     stats["missing_ingredients"]=conn.execute("SELECT COUNT(*) FROM products WHERE TRIM(active_ingredient)=\'\'").fetchone()[0]
     for ingredient in sorted(ingredients-{""}):
         cached=conn.execute("SELECT * FROM fda_cache WHERE ingredient=?",(ingredient,)).fetchone()
-        fresh=False
-        if cached and cached["status"] in ("ok","no_matches"):
-            try:
-                fresh=datetime.fromisoformat(cached["fetched_at"])>datetime.now(timezone.utc)-timedelta(hours=ttl_hours)
-            except ValueError:
-                pass
+        fresh=cache_is_fresh(cached,ttl_hours)
         if mode in ("offline","cached"):
-            if cached and cached["status"] in ("ok","no_matches"):
+            if cached and cached["status"] in ("ok","no_matches") and not cached["error"]:
                 stats["cache_hits"]+=1
             elif mode=="cached":
                 stats["failures"]+=1
