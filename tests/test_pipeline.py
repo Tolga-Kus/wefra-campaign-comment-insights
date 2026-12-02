@@ -233,7 +233,7 @@ class FDATests(unittest.TestCase):
         from urllib.parse import urlsplit,parse_qs
         args=parse_qs(urlsplit(query_url("OMEPRAZOLE")).query)
         self.assertEqual(args["count"],["patient.reaction.reactionmeddrapt.exact"])
-        self.assertEqual(args["limit"],["10"])
+        self.assertEqual(args["limit"],["25"])  # V2.11: 25 terms so 10+ body reactions remain after separating use/efficacy terms
         with patch("campaign_insights.fda.request_json",return_value={"results":[{"term":"NAUSEA","count":42}]}) as request:
             a=enrich(self.conn);b=enrich(self.conn)
         self.assertEqual(request.call_count,1);self.assertEqual(a["fetched"],1);self.assertEqual(b["cache_hits"],1)

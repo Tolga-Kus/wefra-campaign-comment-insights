@@ -335,7 +335,13 @@ function renderProducts(rows) {
     if (awaiting) card.append(element("p",fmt.format(awaiting)+" Analysen offen","note"));
     const fda = product.fda;
     if (fda?.reactions?.length) {
-      card.append(element("p", fda.reactions.slice(0,5).map(r => r.term+" · "+fmt.format(r.count)).join("  /  "), "muted"));
+      const reactions = fda.adverse_reactions || fda.reactions;
+      card.append(element("p", "openFDA-Meldungen (häufigste Reaktionen):", "muted"),
+        element("p", reactions.slice(0,5).map(r => r.term+" · "+fmt.format(r.count)).join("  /  "), "muted"));
+      if (fda.non_reaction_terms?.length) {
+        card.append(element("p", "Separat gezählt, keine Körperreaktion: " +
+          fda.non_reaction_terms.slice(0,3).map(r => r.term+" · "+fmt.format(r.count)).join("  /  "), "note"));
+      }
     } else {
       const label = fda?.status === "no_matches" ? "Die Abfrage lieferte keine passenden Meldungen."
         : fda?.status === "error" ? "Die Abfrage ist fehlgeschlagen." : "Für diese Auswahl stehen keine openFDA-Daten bereit.";

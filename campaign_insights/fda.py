@@ -1,6 +1,7 @@
 """openFDA counts are spontaneous reports, not incidence or proven causality."""
 from __future__ import annotations
 import json
+import re
 import urllib.parse
 from datetime import datetime,timezone,timedelta
 from .http import request_json,RequestError
@@ -13,7 +14,39 @@ def now():
 def ingredient_key(value):
     return " ".join((value or "").split()).upper()
 
-def query_url(ingredient,limit=10):
+REACTION_LIMIT=25
+DOSAGE=re.compile(r"\s*\d+(?:[.,]\d+)?\s*(?:MG|G|MCG|µG|ML|%)(?=\s|$)")
+GERMAN_INN_ENDING=re.compile(r"(?:IN|OL|ON)$")
+# MedDRA terms about use or efficacy, not about a reaction in the body. Kept, but shown separately.
+NON_REACTION_TERMS=frozenset({
+    "OFF LABEL USE","DRUG INEFFECTIVE","PRODUCT USE IN UNAPPROVED INDICATION","PRODUCT USE ISSUE",
+    "NO ADVERSE EVENT","THERAPEUTIC RESPONSE UNEXPECTED","THERAPEUTIC PRODUCT EFFECT DECREASED",
+    "THERAPEUTIC PRODUCT EFFECT INCOMPLETE","DRUG EFFECT DECREASED","DRUG EFFECT INCOMPLETE","TREATMENT FAILURE",
+    "PRODUCT QUALITY ISSUE","INAPPROPRIATE SCHEDULE OF PRODUCT ADMINISTRATION","PRODUCT DOSE OMISSION ISSUE",
+    "DRUG DOSE OMISSION","WRONG TECHNIQUE IN PRODUCT USAGE PROCESS","INTENTIONAL PRODUCT USE ISSUE",
+})
+
+
+def split_reactions(reactions):
+    """Return (body reactions, use/efficacy terms) in their original order."""
+    reactions=list(reactions or [])
+    return ([r for r in reactions if r["term"].upper() not in NON_REACTION_TERMS],
+            [r for r in reactions if r["term"].upper() in NON_REACTION_TERMS])
+
+
+def query_terms(ingredient):
+    """Exact key first; then without dosage; then the English INN spelling of German names (Omeprazol)."""
+    key=ingredient_key(ingredient)
+    terms=[key]
+    base=DOSAGE.sub("",key).strip()
+    if base and base!=key:
+        terms.append(base)
+    if base and GERMAN_INN_ENDING.search(base):
+        terms.append(base+"E")
+    return terms
+
+
+def query_url(ingredient,limit=REACTION_LIMIT):
     # Escape Lucene quoted phrases before URL encoding. Values never become query syntax.
     escaped=ingredient_key(ingredient).replace("\\","\\\\").replace('"','\\"')
     return API+"?"+urllib.parse.urlencode({"search":f'patient.drug.openfda.substance_name:"{escaped}"',
@@ -57,17 +90,19 @@ def enrich(conn,mode="live",ttl_hours=24):
         if fresh:
             stats["cache_hits"]+=1
             continue
-        url=query_url(ingredient)
         reactions,error,status=[],None,"ok"
         try:
-            try:
-                response=request_json(url,timeout=20)
-            except RequestError as exc:
-                if exc.status==404:
+            for term in query_terms(ingredient):
+                url=query_url(term)
+                try:
+                    response=request_json(url,timeout=20)
+                    status="ok"
+                    break
+                except RequestError as exc:
+                    if exc.status!=404:
+                        raise
                     response={"results":[]}
                     status="no_matches"
-                else:
-                    raise
             if not isinstance(response,dict) or not isinstance(response.get("results"),list):
                 raise ValueError("openFDA response does not contain results")
             for item in response["results"]:

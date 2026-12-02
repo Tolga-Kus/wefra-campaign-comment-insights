@@ -161,3 +161,42 @@ class RuntimeGuardTests(unittest.TestCase):
     def test_supported_runtime_passes(self):
         from campaign_insights import unsupported_runtime
         self.assertIsNone(unsupported_runtime(python=(3, 11), sqlite=(3, 35)))
+
+
+class OpenFdaTermTests(unittest.TestCase):
+    """Regression V2.11: German INN spellings returned 404 and left the product without openFDA data."""
+
+    def test_query_candidates_cover_german_spelling_and_dosage(self):
+        from campaign_insights.fda import query_terms
+        self.assertEqual(query_terms("Diphenhydramin"), ["DIPHENHYDRAMIN", "DIPHENHYDRAMINE"])
+        self.assertEqual(query_terms("Omeprazol 20 mg"), ["OMEPRAZOL 20 MG", "OMEPRAZOL", "OMEPRAZOLE"])
+        self.assertEqual(query_terms("HYDROCORTISONE"), ["HYDROCORTISONE"])
+
+    def test_not_found_falls_back_to_english_term_and_records_the_query(self):
+        from campaign_insights.http import RequestError
+        with TemporaryDirectory() as temp:
+            conn = connect(Path(temp) / "db.sqlite")
+            with conn:
+                conn.execute("INSERT INTO products(id,name,active_ingredient,record_hash,raw_json) VALUES('p','P','Hydrocortison','h','{}')")
+            calls = []
+
+            def fake(url, timeout):
+                calls.append(url)
+                if "HYDROCORTISONE%22" in url:
+                    return REACTIONS
+                raise RequestError("not found", status=404)
+
+            with patch("campaign_insights.fda.request_json", side_effect=fake):
+                stats = enrich(conn, "live")
+            row = conn.execute("SELECT * FROM fda_cache").fetchone()
+            self.assertEqual((row["ingredient"], row["status"]), ("HYDROCORTISON", "ok"))
+            self.assertIn("HYDROCORTISONE%22", row["query_url"])
+            self.assertEqual((stats["fetched"], len(calls)), (1, 2))
+            conn.close()
+
+    def test_usage_and_efficacy_terms_are_separated_from_reactions(self):
+        from campaign_insights.fda import split_reactions
+        reactions, other = split_reactions([{"term": "OFF LABEL USE", "count": 9}, {"term": "NAUSEA", "count": 5},
+                                            {"term": "DRUG INEFFECTIVE", "count": 4}, {"term": "OVERDOSE", "count": 3}])
+        self.assertEqual([r["term"] for r in reactions], ["NAUSEA", "OVERDOSE"])
+        self.assertEqual([r["term"] for r in other], ["OFF LABEL USE", "DRUG INEFFECTIVE"])

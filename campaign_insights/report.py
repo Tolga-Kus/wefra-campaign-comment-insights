@@ -8,7 +8,7 @@ import os
 import tempfile
 from pathlib import Path
 from .db import comment_rows
-from .fda import ingredient_key,now,cache_is_fresh
+from .fda import ingredient_key,now,cache_is_fresh,split_reactions
 from .llm import SAFETY
 from .reviews import review_state, version_history
 
@@ -114,6 +114,7 @@ def report_data(conn,summary=None):
     for source in conn.execute("SELECT * FROM fda_cache"):
         row = dict(source)
         row["reactions"] = json.loads(row.pop("reactions_json"))
+        row["adverse_reactions"], row["non_reaction_terms"] = split_reactions(row["reactions"])
         row["stale"] = not cache_is_fresh(row)
         fda[row["ingredient"]] = row
     products=[]
