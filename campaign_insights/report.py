@@ -84,6 +84,7 @@ def report_data(conn,summary=None):
         review_events.setdefault(row["comment_id"], []).append(dict(row))
     rows=[]
     missing_ids={r[0] for r in conn.execute("SELECT DISTINCT record_id FROM data_issues WHERE issue=\'generated_missing_id\' AND entity=\'comments\'")}
+    conflicts={r[0] for r in conn.execute("SELECT DISTINCT record_id FROM data_issues WHERE issue='duplicate_conflict' AND entity='comments'")}
     for row in comment_rows(conn):
         classification=classifications.get(row["id"])
         unresolved=not row.get("product_id")
@@ -96,7 +97,8 @@ def report_data(conn,summary=None):
         row["side_effect_flag"]=bool(row["side_effect_flag"])
         row["unresolved"]=unresolved
         row["source_id_missing"]=row["id"] in missing_ids
-        row["needs_review"]=bool(row["side_effect_flag"] or unresolved or row["source_id_missing"] or row["status"] in ("pending","error"))
+        row["duplicate_conflict"]=row["id"] in conflicts
+        row["needs_review"]=bool(row["side_effect_flag"] or unresolved or row["source_id_missing"] or row["duplicate_conflict"] or row["status"] in ("pending","error"))
         row["version_id"]=versions.get(row["id"],{}).get("id")
         row["review"]=states.get(row["id"],{"state":"unreviewed","event":None,"closed":False})
         row["needs_review"] |= row["review"]["state"] in ("needs_info","stale","reopen")

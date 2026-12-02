@@ -32,7 +32,8 @@ const issueNames = {
   duplicate_id:"Doppelte ID", empty_comment:"Leerer Kommentar", invalid_timestamp:"Ungültige Zeitangabe",
   normalised_value:"Wert bereinigt", unresolved_parent:"Zuordnung fehlt", stale_record:"Älterer Stand verworfen",
   generated_missing_id:"Technische ID vergeben", rejected_missing_id:"ID fehlt", missing_ingredient:"Wirkstoff fehlt",
-  missing_name:"Name fehlt"
+  missing_name:"Name fehlt", duplicate_conflict:"Widersprüchliches Duplikat",
+  parent_id_case_normalised:"ID-Schreibweise angeglichen", normalised_language:"Sprache vereinheitlicht"
 };
 const fmt = new Intl.NumberFormat("de-DE");
 const percentage = new Intl.NumberFormat("de-DE", {style:"percent",maximumFractionDigits:1});
@@ -194,6 +195,7 @@ function reviewReasons(row) {
   if (modelFlag(row)) causes.push(["flag","Sicherheitshinweis"]);
   if (["pending","error"].includes(row.status)) causes.push(["waiting","Analyse offen"]);
   if (row.unresolved || row.source_id_missing) causes.push(["data","Datenlücke"]);
+  if (row.duplicate_conflict) causes.push(["data","Widersprüchliches Duplikat"]);
   if (["stale","reopen"].includes(activeReview(row).state)) causes.push(["changed","Erneut geöffnet"]);
   return causes;
 }

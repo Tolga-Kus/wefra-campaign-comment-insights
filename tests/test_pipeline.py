@@ -35,6 +35,29 @@ class PipelineTests(unittest.TestCase):
         self.assertIsNone(conn.execute("SELECT post_id FROM comments WHERE id='c011'").fetchone()[0])
         self.assertTrue(next(r for r in report_data(conn)["rows"] if r["id"]=="c011")["needs_review"])
         self.assertEqual(conn.execute("PRAGMA foreign_key_check").fetchall(),[]);conn.close()
+    def test_conflicting_duplicate_keeps_dropped_text_and_forces_review(self):
+        # Regression V2.11: a duplicate ID with different text silently dropped the other version.
+        header=["comment_id","post_id","text","language","created_at","edited_at"]
+        self.write_rows("comments.csv",[header,["d1","post01","Mir ist übel geworden","de","2026-11-20T09:00:00Z",""],
+                                        ["d1","post01","Super Produkt","de","2026-11-20T09:00:00Z",""],
+                                        ["d2","post01","Gleich","de","2026-11-20T09:00:00Z",""],
+                                        ["d2","post01","Gleich","de","2026-11-20T09:00:00Z",""]])
+        self.process();conn=self.read()
+        conflict=conn.execute("SELECT detail FROM data_issues WHERE issue='duplicate_conflict' AND record_id='d1'").fetchone()
+        self.assertIsNotNone(conflict);self.assertIn("Mir ist übel geworden",conflict[0])
+        self.assertIsNone(conn.execute("SELECT 1 FROM data_issues WHERE issue='duplicate_conflict' AND record_id='d2'").fetchone())
+        rows={r["id"]:r for r in report_data(conn)["rows"]}
+        self.assertTrue(rows["d1"]["duplicate_conflict"]);self.assertTrue(rows["d1"]["needs_review"])
+        self.assertFalse(rows["d2"]["duplicate_conflict"]);conn.close()
+    def test_parent_ids_differing_only_in_case_are_linked_and_reported(self):
+        header=["comment_id","post_id","text","language","created_at","edited_at"]
+        self.write_rows("comments.csv",[header,["e1"," POST01 ","Gut","DE","2026-11-20T09:00:00Z",""],
+                                        ["e2","post999","Waise","German","2026-11-20T09:00:00Z",""]])
+        self.process();conn=self.read()
+        self.assertEqual(conn.execute("SELECT post_id FROM comments WHERE id='e1'").fetchone()[0],"post01")
+        self.assertIsNone(conn.execute("SELECT post_id FROM comments WHERE id='e2'").fetchone()[0])
+        self.assertIsNotNone(conn.execute("SELECT 1 FROM data_issues WHERE issue='parent_id_case_normalised' AND record_id='e1'").fetchone())
+        self.assertEqual(dict(conn.execute("SELECT id,language FROM comments").fetchall()),{"e1":"de","e2":"de"});conn.close()
     def test_repeat_delivery_calls_no_classifier(self):
         self.process()
         with patch.object(self.classifier,"classify",side_effect=AssertionError("must use cache")):

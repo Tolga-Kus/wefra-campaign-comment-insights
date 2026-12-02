@@ -85,6 +85,19 @@ def digest(value) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",",":")).encode()).hexdigest()
 
 
+LANGUAGE_NAMES = {"german":"de","deutsch":"de","ger":"de","deu":"de","english":"en","englisch":"en","eng":"en"}
+LANGUAGE_TAG = re.compile(r"([a-z]{2})(?:[-_][a-z]{2,4})?")
+
+
+def language_code(value: str) -> str:
+    """Map DE, de-DE, German and similar export values to ISO 639-1; keep unknown values unchanged."""
+    folded = value.strip().casefold()
+    if folded in LANGUAGE_NAMES:
+        return LANGUAGE_NAMES[folded]
+    match = LANGUAGE_TAG.fullmatch(folded)
+    return match[1] if match else value
+
+
 def delivery_number(name: str) -> int | None:
     match = NUMBERED_DELIVERY.fullmatch(name)
     return int(match[1]) if match else None
@@ -199,6 +212,10 @@ def normalise(table: str, row: dict) -> tuple[dict, list[tuple[str,str]]]:
                 problems.append(("invalid_timestamp",f"{name}={raw!r}; stored raw input and left parsed timestamp empty"))
         if not out["text"]:
             problems.append(("empty_comment","Preserved empty comment for human review"))
+        language = language_code(out["language"])
+        if language != out["language"]:
+            problems.append(("normalised_language",f"language={out['language']!r} stored as {language!r}"))
+            out["language"] = language
     if table == "products" and not out["active_ingredient"]:
         problems.append(("missing_ingredient","Preserved product; openFDA enrichment cannot be inferred"))
     if table in ("products","campaigns") and not out["name"]:
@@ -210,6 +227,21 @@ def normalise(table: str, row: dict) -> tuple[dict, list[tuple[str,str]]]:
     out["record_hash"] = digest({k:v for k,v in out.items() if k != "source_timestamp"})
     out["raw_json"] = json.dumps(row,ensure_ascii=False,sort_keys=True)
     return out, problems
+
+def link_case_variants(conn, run_id, table, foreign, parent):
+    """Link IDs that differ from exactly one parent ID only by letter case (POST01 -> post01)."""
+    parents = {}
+    for (ident,) in conn.execute(f"SELECT id FROM {parent}"):
+        parents.setdefault(ident.casefold(), []).append(ident)
+    unresolved = conn.execute(f"SELECT id,source_{foreign}_id AS source FROM {table} "
+                              f"WHERE {foreign}_id IS NULL AND source_{foreign}_id<>''").fetchall()
+    for row in unresolved:
+        matches = parents.get(row["source"].casefold(), [])
+        if len(matches) == 1:
+            conn.execute(f"UPDATE {table} SET {foreign}_id=? WHERE id=?", (matches[0], row["id"]))
+            issue(conn,run_id,table,None,row["id"],"parent_id_case_normalised",
+                  f"{parent} ID {row['source']!r} linked to {matches[0]!r} (differs only in letter case)")
+
 
 def ingest(conn, folder: str | Path, run_id: int) -> dict:
     folder = Path(folder)
@@ -248,12 +280,18 @@ def ingest(conn, folder: str | Path, run_id: int) -> dict:
                     issue(conn,run_id,table,number,None,"rejected_missing_id",str(exc)+"; raw="+json.dumps(raw,ensure_ascii=False))
                     continue
                 ident = row["id"]
+                existing = conn.execute(f"SELECT * FROM {table} WHERE id=?",(ident,)).fetchone()
                 if ident in seen:
                     issue(conn,run_id,table,number,ident,"duplicate_id","Merged by ID; newer timestamp wins, otherwise last row wins")
+                    if table == "comments" and existing is not None and existing["text"] != row["text"]:
+                        # The dropped wording may be the one describing a side effect: keep it visible.
+                        issue(conn,run_id,table,number,ident,"duplicate_conflict",json.dumps(
+                            {"stored_text":existing["text"],"duplicate_text":row["text"],
+                             "rule":"newer timestamp wins, otherwise last row wins; human review required"},
+                            ensure_ascii=False))
                 seen.add(ident)
                 for kind,detail in problems:
                     issue(conn,run_id,table,number,ident,kind,detail)
-                existing = conn.execute(f"SELECT * FROM {table} WHERE id=?",(ident,)).fetchone()
                 unchanged = existing is not None and row["record_hash"] == existing["record_hash"]
                 prior_order = orders.get(ident, legacy_order if existing else None)
                 if existing and not unchanged:
@@ -282,6 +320,7 @@ def ingest(conn, folder: str | Path, run_id: int) -> dict:
         # Keep original foreign IDs even when a parent is absent; relink on later deliveries.
         for table,foreign,parent in (("campaigns","product","products"),("posts","campaign","campaigns"),("comments","post","posts")):
             conn.execute(f"UPDATE {table} SET {foreign}_id=(SELECT id FROM {parent} WHERE id={table}.source_{foreign}_id)")
+            link_case_variants(conn, run_id, table, foreign, parent)
             for row in conn.execute(f"SELECT id,source_{foreign}_id FROM {table} WHERE {foreign}_id IS NULL"):
                 issue(conn,run_id,table,None,row["id"],"unresolved_parent",f"Missing {parent} ID {row[f'source_{foreign}_id']!r}; preserved record and original ID, never invented parent")
         # Compare the final joined state after all duplicates and relationship repairs.
