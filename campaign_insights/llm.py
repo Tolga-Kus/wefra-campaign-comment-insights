@@ -1,7 +1,6 @@
 """Validated LLM output plus a conservative, bilingual safety backstop."""
 from __future__ import annotations
 import json
-import re
 import urllib.parse
 from pathlib import Path
 from .http import request_json
@@ -11,9 +10,9 @@ from .ingest import digest
 ROOT = Path(__file__).resolve().parents[1]
 TOPICS = {"effect","side_effect","price_availability","usage_question","other","spam"}
 SENTIMENTS = {"positive","neutral","negative"}
-SAFETY_VERSION = "2026-11-30-v3"
+SAFETY_VERSION = "2026-12-02-v4"
 RESPONSE_SCHEMA = {"type":"object","properties":{"topic":{"type":"string","enum":sorted(TOPICS)},"sentiment":{"type":"string","enum":sorted(SENTIMENTS)},"side_effect_flag":{"type":"boolean"},"reason":{"type":"string","minLength":1,"maxLength":160}},"required":["topic","sentiment","side_effect_flag","reason"],"additionalProperties":False}
-SAFETY = re.compile(r"nebenwirk|side[ -]?effects?|adverse|ausschlag|rash|allerg|übel|uebel|nause|erbrech|vomit|schwind|dizz|herzras|palpita|kopfschmerz|headache|atemnot|shortness of breath|juck|itch|brenn|burn|schwell|swell|ohnmä|ohnmae|faint|krampf|seizure|blut|bleed|durchfall|diarrh|verstopf|constipat|benommen|drows|müde|muede|taub|numb|zittern|tremor|verschlimm|worse|schlimmer|schwanger|pregnan|überdos|ueberdos|overdos|vergift|poison|schmerz|\bpain\b|\bsick\b|\bweird\b|komisch|druck auf|chest|bauchweh|\bshak|hard to swallow|difficulty swallowing", re.I)
+from .safety import SAFETY  # noqa: E402  (bilingual, diacritic-insensitive lexicon)
 
 class ModelError(ValueError):
     pass

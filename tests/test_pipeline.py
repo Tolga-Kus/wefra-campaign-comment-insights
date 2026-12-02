@@ -140,6 +140,32 @@ class SafetyTests(unittest.TestCase):
     def test_english_and_german_signals_override_negative_model(self):
         for text in ("Seitdem ist mir übel","I have a rash","It helps but gives me a headache","no side effects","Now I am shaking after taking the tablet","I find it hard to swallow",""):
             self.assertTrue(safety_backstop(GOOD,text)["side_effect_flag"],text)
+    def test_backstop_covers_common_adverse_event_wording(self):
+        # Regression V2.11: the V2.10 lexicon missed these when the model answered side_effect_flag=false.
+        missed_in_v210 = (
+            "Bauchkrämpfe seit gestern", "Hab mich übergeben", "mir war schlecht danach", "threw up twice",
+            "Meine Haut ist ganz rot geworden", "Rötung an der Stelle", "redness after applying", "hives everywhere",
+            "Quaddeln am Arm", "swollen lips", "Hautreizung", "skin irritation", "Bläschen", "blisters", "stinging",
+            "Ich hatte Albträume", "weird nightmares", "Mundtrockenheit", "dry mouth", "groggy all morning",
+            "wie verkatert", "Herzklopfen", "heart racing", "verwirrt", "confused", "Halluzinationen",
+            "Fieber bekommen", "fever", "Kribbeln", "tingling", "blurred vision", "Sehstörungen", "Haarausfall",
+            "Unverträglichkeit", "didn't agree with me", "bad reaction", "Reaktion auf die Creme",
+            "Musste in die Notaufnahme", "ended up in hospital", "went to the ER", "doctor told me to stop",
+            "mein Arzt sagt ich soll absetzen", "mein Kind hat aus Versehen eine genommen", "took too many",
+            "zu viele genommen", "mit Alkohol genommen", "together with my other meds", "während der Stillzeit",
+            "breastfeeding", "felt terrible", "fühle mich nicht gut", "anxiety", "depressed", "sleepwalking",
+        )
+        for text in missed_in_v210:
+            self.assertTrue(safety_backstop(GOOD,text)["side_effect_flag"],text)
+    def test_backstop_keeps_plain_non_safety_comments_unflagged(self):
+        for text in ("Hilft mir beim Einschlafen, wirklich gut.","Wo kann ich das kaufen?","Zu teuer für 10 Tabletten",
+                     "How often should I apply it?","Love the campaign video","Brot und Karotten"):
+            self.assertFalse(safety_backstop(GOOD,text)["side_effect_flag"],text)
+    def test_backstop_evidence_points_into_original_text(self):
+        from campaign_insights.llm import SAFETY
+        text="Starke Bauchkrämpfe und Übelkeit"
+        match=SAFETY.search(text)
+        self.assertIsNotNone(match);self.assertEqual(text[match.start():match.end()],match.group())
     def test_ollama_response_is_validated_and_guarded(self):
         classifier=Classifier("ollama","test-model")
         with patch("campaign_insights.llm.request_json",return_value={"message":{"content":json.dumps(GOOD)}}) as request:

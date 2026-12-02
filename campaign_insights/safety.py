@@ -1,0 +1,104 @@
+"""Conservative bilingual lexicon for the side-effect backstop.
+
+The LLM decides first. This lexicon only ever ADDS a flag when the model said
+"no side effect": a false alarm is acceptable, a missed report is not.
+
+Matching runs on a folded copy of the text (lower case, diacritics removed,
+one character per original character), so "Bauchkrämpfe", "Bauchkraempfe" and
+"bauchkrampfe" behave alike and match positions still point into the original.
+"""
+from __future__ import annotations
+
+import re
+import unicodedata
+from dataclasses import dataclass
+
+# Each group is a list of regex fragments written for folded text (no umlauts).
+_TERMS: dict[str, tuple[str, ...]] = {
+    "explicit": (r"nebenwirk", r"side[ -]?effects?", r"adverse", r"reaktion", r"\breag", r"\breakt",
+                 r"reaction", r"\breact", r"allerg", r"anaphyla", r"unvertrag", r"intoleran",
+                 r"vertrag(e|t)? (es|ich|das|sie) nicht", r"didn'?t agree", r"did not agree"),
+    "skin": (r"ausschlag", r"rash", r"juck", r"itch", r"\brot(e|en|er|es)?\b", r"gerotet", r"rotung",
+             r"redness", r"hives", r"quaddel", r"nessel", r"urti[ck]ari", r"reizung", r"irritat",
+             r"blaschen", r"blister", r"\bsting", r"brenn", r"burn", r"pustel", r"pickel", r"\bakne",
+             r"\bacne", r"\bpeel", r"schupp", r"haarausfall", r"hair loss", r"schwell", r"swell", r"swoll",
+             r"geschwoll"),
+    "digestive": (r"ubel", r"uebel", r"nause", r"erbrech", r"ubergeb", r"uebergeb", r"kotz", r"\bpuk",
+                  r"vomit", r"threw up", r"throw(ing)? up", r"bauchweh", r"bauchschmerz", r"bauchkrampf",
+                  r"magenschmerz", r"magenprobl", r"stomach (ache|pain|upset|cramp)", r"upset stomach",
+                  r"stomach is upset", r"blahung", r"bloat", r"durchfall", r"diarrh", r"verstopf",
+                  r"constipat", r"mundtrocken", r"trockene[nr]? mund", r"dry mouth", r"appetit",
+                  r"mir (war|ist|wurde|wird) (so |total |richtig |ganz )?schlecht", r"schlecht geworden",
+                  r"ging (es )?mir (so |total |richtig )?schlecht"),
+    "nervous": (r"schwind", r"dizz", r"ohnma", r"faint", r"kopfschmerz", r"headache", r"migran", r"migrain",
+                r"benommen", r"drows", r"groggy", r"verkatert", r"\bkater\b", r"hangover", r"mude", r"muede",
+                r"\btired", r"albtraum", r"alptraum", r"nightmare", r"vivid dream", r"schlafwandel",
+                r"sleepwalk", r"verwirr", r"confus", r"halluz", r"hallucin", r"gedachtnis", r"memory",
+                r"krampf", r"cramp", r"seizure", r"zitter", r"tremor", r"\bshak", r"kribbel", r"tingl",
+                r"taub", r"numb", r"seh(storung|en verschwomm)", r"verschwommen", r"blurr", r"tinnitus",
+                r"ohrensaus", r"ringing in", r"augen tran", r"eyes? (are )?water"),
+    "mood": (r"\bangst", r"anxi", r"panik", r"panic", r"unruh", r"restless", r"nervos", r"depress",
+             r"traurig", r"suizid", r"suicid", r"mood swing", r"stimmungsschwank"),
+    "heart_breath": (r"herzras", r"herzklopf", r"herzstolper", r"palpita", r"heart (is )?(racing|pounding|rate)",
+                     r"blutdruck", r"blood pressure", r"atemnot", r"kurzatm", r"shortness of breath",
+                     r"breath", r"chest", r"brustschmerz", r"druck auf"),
+    "general": (r"fieber", r"fever", r"schwitz", r"sweat", r"hitzewall", r"hot flash", r"zugenommen",
+                r"weight gain", r"gelenk", r"joint pain", r"muskel", r"muscle", r"schmerz", r"\bpain",
+                r"\baches?\b", r"\bhurt", r"tut (so )?weh", r"\bsick\b", r"\bill\b", r"unwell", r"unwohl",
+                r"\bkrank\b", r"krank geworden", r"blut", r"bleed", r"verschlimm", r"worse", r"schlimmer",
+                r"\bweird\b", r"komisch", r"seltsam", r"strange", r"fuhle mich (nicht gut|schlecht|krank)",
+                r"(felt|feel|feeling) (terrible|awful|off|sick|unwell|ill|strange)", r"hard to swallow",
+                r"difficulty swallowing", r"schluckbeschwer"),
+    "medical_contact": (r"notaufnahme", r"notarzt", r"krankenhaus", r"klinik", r"hospital", r"emergency",
+                        r"\b(the|to|in) er\b", r"\barzt", r"arztin", r"doctor", r"\bgp\b", r"pharmacist",
+                        r"absetzen", r"abgesetzt", r"stopped taking", r"stop taking", r"aufgehort"),
+    "exposure": (r"aus versehen", r"versehentlich", r"accident", r"by mistake", r"\bkind hat",
+                 r"my (son|daughter|kid|child|toddler)", r"kiddo", r"zu viele", r"zu viel genommen",
+                 r"too many", r"too much", r"doppelte dosis", r"double dose", r"uberdos", r"ueberdos",
+                 r"overdos", r"vergift", r"poison", r"alkohol", r"alcohol", r"\bwein\b", r"\bwine\b",
+                 r"\bbier\b", r"\bbeer\b", r"zusammen mit", r"together with", r"combined with", r"kombinier",
+                 r"with my other", r"wechselwirk", r"interact", r"schwanger", r"pregnan", r"stillzeit",
+                 r"\bstille\b", r"\bstillen\b", r"breastfeed", r"nursing"),
+}
+
+PATTERN = re.compile("|".join(fragment for group in _TERMS.values() for fragment in group))
+
+
+def fold(text: str) -> str:
+    """Lower-case and strip diacritics while keeping exactly one char per input char."""
+    folded = []
+    for char in text:
+        lowered = char.lower()
+        if len(lowered) != 1:
+            lowered = char
+        base = "".join(c for c in unicodedata.normalize("NFKD", lowered) if not unicodedata.combining(c))
+        folded.append(base if len(base) == 1 else lowered)
+    return "".join(folded)
+
+
+@dataclass(frozen=True)
+class SafetyMatch:
+    """Match on the folded text, reported with the original wording."""
+    source: str
+    begin: int
+    finish: int
+
+    def group(self) -> str:
+        return self.source[self.begin:self.finish]
+
+    def start(self) -> int:
+        return self.begin
+
+    def end(self) -> int:
+        return self.finish
+
+
+class SafetyLexicon:
+    """Drop-in for the former compiled regex: ``search(text)`` returns a match or ``None``."""
+
+    def search(self, text: str) -> SafetyMatch | None:
+        found = PATTERN.search(fold(text or ""))
+        return SafetyMatch(text, found.start(), found.end()) if found else None
+
+
+SAFETY = SafetyLexicon()
