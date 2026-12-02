@@ -16,11 +16,11 @@ const stageNames = {
 };
 const runNames = {
   complete:"Abgeschlossen", incomplete:"Nicht vollständig", running:"Läuft", interrupted:"Unterbrochen",
-  failed:"Fehler", demo:"Regelbasierte Demo", offline:"Offline", ok:"Fertig", error:"Fehler"
+  failed:"Fehler", demo:"Demo ohne KI", offline:"Offline", ok:"Fertig", error:"Fehler"
 };
 const sentimentLabels = {positive:"Positiv",neutral:"Neutral",negative:"Negativ",open:"Analyse offen"};
 const screens = {
-  overview:["Übersicht","Stimmung nach Kampagne, Sicherheitshinweise und letzter Import."],
+  overview:["Übersicht","Das Wichtigste auf einen Blick: Prüffälle, Stimmung je Kampagne und Nebenwirkungen je Produkt."],
   review:["Prüfliste","Markierte Kommentare ansehen, einordnen und die Entscheidung festhalten."],
   all:["Kommentare","Kommentartext, Kampagne, Produkt und Modellbefund durchsuchen."],
   runs:["Lieferungen","Dateien vorprüfen und den automatischen Import verfolgen."],
@@ -173,17 +173,40 @@ function setCampaignFilter() {
 function renderProvenance() {
   const summary = state.summary;
   const latest = state.runs[0];
-  const kind = summary.dataset_kind === "synthetic" ? "Synthetische Daten" :
+  const kind = summary.dataset_kind === "synthetic" ? "Testdaten (erfunden)" :
     summary.dataset_kind === "supplied" ? "Bereitgestellte Daten" : "Warte auf erste Lieferung";
   const tags = [kind, runNames[summary.status] || "Bereit"];
   if (state.database) tags.push(state.database);
   if (latest) tags.push(latest.model + " · " + latest.provider);
   $("provenance").replaceChildren(...tags.map(t => element("span",t,"pill")));
   const notices = [];
-  if (state.rows.some(row => row.status === "demo")) notices.push("Regelbasierter Lauf ohne Sprachmodell.");
+  if (state.rows.some(row => row.status === "demo")) notices.push("Demo-Modus: Hier bewertet eine einfache Wortliste statt einer KI. So läuft die Vorschau ohne Internet und ohne Kosten. Mit echter KI siehe README.");
   if (summary.classification?.budget_limited) notices.push("Das Limit für neue Analysen wurde erreicht. Offene Fälle bleiben in der Prüfliste und können beim nächsten Lauf bearbeitet werden.");
   if (summary.openfda?.failures) notices.push("openFDA-Abruf teilweise fehlgeschlagen. Quelle und Stand stehen am jeweiligen Produkt.");
   $("notices").replaceChildren(...notices.map(n => element("p", n, "notice")));
+}
+
+const reactionNamesDe = {
+  "FATIGUE":"Müdigkeit", "NAUSEA":"Übelkeit", "PAIN":"Schmerzen", "HEADACHE":"Kopfschmerzen",
+  "DYSPNOEA":"Atemnot", "DIARRHOEA":"Durchfall", "ARTHRALGIA":"Gelenkschmerzen", "DIZZINESS":"Schwindel",
+  "VOMITING":"Erbrechen", "RASH":"Hautausschlag", "PRURITUS":"Juckreiz", "SOMNOLENCE":"Schläfrigkeit",
+  "INSOMNIA":"Schlaflosigkeit", "ASTHENIA":"Schwäche", "MALAISE":"Unwohlsein", "PYREXIA":"Fieber",
+  "ANXIETY":"Angst", "DEPRESSION":"Depression", "CONFUSIONAL STATE":"Verwirrtheit", "TREMOR":"Zittern",
+  "ABDOMINAL PAIN":"Bauchschmerzen", "ABDOMINAL PAIN UPPER":"Oberbauchschmerzen", "CONSTIPATION":"Verstopfung",
+  "PAIN IN EXTREMITY":"Schmerzen in Armen/Beinen", "BACK PAIN":"Rückenschmerzen", "COUGH":"Husten",
+  "CHRONIC KIDNEY DISEASE":"Chronische Nierenerkrankung", "ACUTE KIDNEY INJURY":"Akutes Nierenversagen",
+  "RENAL FAILURE":"Nierenversagen", "PNEUMONIA":"Lungenentzündung", "DEATH":"Tod", "FALL":"Sturz",
+  "HYPERSENSITIVITY":"Überempfindlichkeit/Allergie", "URTICARIA":"Nesselsucht", "ERYTHEMA":"Hautrötung",
+  "OEDEMA PERIPHERAL":"Wassereinlagerung in Beinen", "WEIGHT INCREASED":"Gewichtszunahme",
+  "HYPERTENSION":"Bluthochdruck", "PALPITATIONS":"Herzklopfen", "SEIZURE":"Krampfanfall",
+  "OFF LABEL USE":"Anwendung außerhalb der Zulassung", "DRUG INEFFECTIVE":"Medikament wirkt nicht",
+  "OVERDOSE":"Überdosis", "TOXICITY TO VARIOUS AGENTS":"Vergiftung", "COMPLETED SUICIDE":"Suizid",
+  "INTENTIONAL OVERDOSE":"Absichtliche Überdosis", "FEELING ABNORMAL":"Sich komisch fühlen"
+};
+
+function reactionName(term) {
+  const german = reactionNamesDe[String(term).toUpperCase()];
+  return german ? german + " (" + term + ")" : term;
 }
 
 function modelFlag(row) {
@@ -214,9 +237,9 @@ function reviewSelection(rows, mode, reason = "all") {
 function renderMetrics(rows, openCount) {
   const stats = [
     ["Kommentare",rows.length,"comments",""],
-    ["Markierte Kommentare",rows.filter(modelFlag).length,"safety","safety"],
-    ["Offene Prüffälle",openCount,"review","safety"],
-    ["Vollständig zugeordnet",rows.filter(r => !r.unresolved).length,"quality",""]
+    ["Mögliche Nebenwirkung",rows.filter(modelFlag).length,"safety","safety"],
+    ["Noch von Mensch zu prüfen",openCount,"review","safety"],
+    ["Einem Produkt zugeordnet",rows.filter(r => !r.unresolved).length,"quality",""]
   ];
   $("metrics").replaceChildren(...stats.map(([label,value,help,style]) => {
     const metric = element("div", null, "metric " + style);
@@ -264,7 +287,8 @@ function renderOverview(pending) {
       bar.append(segment);
     }
     const counts = element("div",null,"import-counts");
-    for (const [value,label] of [[updates,"Neue Analyseversionen"],[reused,"Wiederverwendete Ergebnisse"]]) {
+    card.append(element("p","Bei der zweiten Lieferung hat das Programm nur neue oder geänderte Kommentare bewertet. Alles andere wurde übernommen – das spart Zeit und KI-Kosten.","muted"));
+    for (const [value,label] of [[updates,"neu bewertet"],[reused,"übernommen, nicht neu bewertet"]]) {
       const count = element("div",null,"import-count");
       count.append(element("strong",fmt.format(value)),element("span",label));
       counts.append(count);
@@ -336,11 +360,16 @@ function renderProducts(rows) {
     const fda = product.fda;
     if (fda?.reactions?.length) {
       const reactions = fda.adverse_reactions || fda.reactions;
-      card.append(element("p", "openFDA-Meldungen (häufigste Reaktionen):", "muted"),
-        element("p", reactions.slice(0,5).map(r => r.term+" · "+fmt.format(r.count)).join("  /  "), "muted"));
+      const list = element("ol", null, "fda-list");
+      for (const r of reactions.slice(0,5)) {
+        const item = element("li", null);
+        item.append(element("span", reactionName(r.term)), element("span", fmt.format(r.count) + " Meldungen", "muted"));
+        list.append(item);
+      }
+      card.append(element("p", "Häufigste Meldungen in den USA zum Wirkstoff:", "muted"), list);
       if (fda.non_reaction_terms?.length) {
-        card.append(element("p", "Separat gezählt, keine Körperreaktion: " +
-          fda.non_reaction_terms.slice(0,3).map(r => r.term+" · "+fmt.format(r.count)).join("  /  "), "note"));
+        card.append(element("p", "Nicht mitgezählt, weil keine Körperreaktion: " +
+          fda.non_reaction_terms.slice(0,3).map(r => reactionName(r.term)).join(", "), "note"));
       }
     } else {
       const label = fda?.status === "no_matches" ? "Die Abfrage lieferte keine passenden Meldungen."

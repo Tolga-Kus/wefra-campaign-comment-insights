@@ -60,6 +60,16 @@ button, a.button, summary, select { cursor: pointer }
   font-size: 1.2rem;
 }
 nav { display: grid; gap: 5px }
+.nav-group { margin: 14px 10px 2px; color: #9fb3c6; font-size: .7rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase }
+.nav-group:first-child { margin-top: 0 }
+.intro { margin-bottom: 18px; border-left: 4px solid #2f8a6c }
+.intro h2 { margin: 0 0 6px }
+.intro p { margin: 0 0 8px; color: var(--ink) }
+.intro ol { margin: 0; padding-left: 1.3rem; display: grid; gap: 6px }
+.intro a { font-weight: 650 }
+.section-lead { margin: 2px 0 0; font-size: .86rem; flex-basis: 100% }
+.fda-list { margin: 4px 0 10px; padding-left: 1.3rem; display: grid; gap: 3px }
+.fda-list li span + span { margin-left: 8px; font-size: .85rem }
 nav a, .side-action {
   min-height: 41px;
   display: flex;
@@ -302,6 +312,7 @@ mark { background: #fce0a8; color: #572e17 }
   .brand br { display: none }
   .brand-mark { flex-basis: 31px; height: 31px; font-size: .98rem }
   .sidebar nav { grid-row: 2; grid-column: 1 / -1; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px }
+  .nav-group { display: none }
   nav a, .side-action { min-height: 38px; padding: 6px 7px; font-size: .79rem; overflow-wrap: anywhere }
   .side-action { width: auto; margin: 0; grid-column: 2; grid-row: 1 }
   main { padding: 13px 12px 24px }

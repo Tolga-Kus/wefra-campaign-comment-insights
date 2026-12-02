@@ -16,9 +16,11 @@
       <span>Campaign<br>Comment Insights</span>
     </a>
     <nav id="screen-nav" aria-label="Arbeitsbereiche">
+      <p class="nav-group" aria-hidden="true">Ergebnisse</p>
       <a href="#overview" aria-current="page">Übersicht</a>
       <a href="#review">Prüfliste <span id="nav-count" class="nav-count" hidden></span></a>
       <a href="#all">Kommentare</a>
+      <p class="nav-group" aria-hidden="true">Technik und Nachweise</p>
       <a href="#runs">Lieferungen</a>
       <a href="#evaluation">Modellvergleich</a>
       <a href="#backups">Sicherungen</a>
@@ -37,7 +39,7 @@
     </header>
     <header class="screen-heading">
       <h1 id="screen-title" tabindex="-1">Übersicht</h1>
-      <p id="report-context">Stimmung nach Kampagne, Sicherheitshinweise und letzter Import.</p>
+      <p id="report-context">Das Wichtigste auf einen Blick: Prüffälle, Stimmung je Kampagne und Nebenwirkungen je Produkt.</p>
     </header>
     <div id="notices" class="notices" aria-live="polite"></div>
     <p id="connection-status" class="notice error" role="status" hidden></p>
@@ -53,6 +55,15 @@
     </details>
 
     <section id="overview" data-screen aria-label="Auswertungsübersicht">
+      <div class="panel intro" id="intro">
+        <h2>Worum geht es?</h2>
+        <p>Die (erfundene) Firma Halvoria Pharma verkauft drei rezeptfreie Medikamente. Menschen haben die Werbung dafür in sozialen Medien kommentiert. Das Programm liest jeden Kommentar und beantwortet drei Fragen:</p>
+        <ol>
+          <li><strong>Muss ein Mensch diesen Kommentar prüfen?</strong> Ja, wenn darin eine Nebenwirkung stecken könnte. Lieber einmal zu oft als einmal zu wenig. <a href="#review">Zur Prüfliste</a></li>
+          <li><strong>Wie ist die Stimmung je Werbekampagne?</strong> Positiv, neutral oder negativ – weiter unten links.</li>
+          <li><strong>Welche Nebenwirkungen werden je Produkt genannt?</strong> Daneben stehen die offiziellen Meldungen der US-Arzneimittelbehörde (openFDA) – weiter unten rechts.</li>
+        </ol>
+      </div>
       <div class="overview-grid">
         <div class="action-panel" id="next-step"></div>
         <div class="panel activity-card" id="last-activity"></div>
@@ -64,6 +75,7 @@
             <h2>Stimmung je Kampagne</h2>
             <button type="button" class="help" data-help="sentiment" aria-label="Stimmung erklären">?</button>
           </div>
+          <p class="muted section-lead">Jeder Balken ist eine Werbekampagne: grün positiv, grau neutral, rot negativ.</p>
           <div class="legend"><span><i class="pos"></i>Positiv</span><span><i class="neu"></i>Neutral</span><span><i class="neg"></i>Negativ</span><span><i class="open"></i>Analyse offen</span></div>
           <div id="campaigns"></div>
           <div class="actions compact">
@@ -76,6 +88,7 @@
             <h2>Produkte und openFDA</h2>
             <button type="button" class="help" data-help="fda" aria-label="openFDA erklären">?</button>
           </div>
+          <p class="muted section-lead">Wie viele Kommentare je Produkt eine mögliche Nebenwirkung nennen, und was in den USA offiziell am häufigsten gemeldet wird.</p>
           <div id="products"></div>
           <p class="note">openFDA zählt spontane Meldungen. Die Zahlen erlauben keine Aussage über Häufigkeit oder Verursachung.</p>
         </div>
