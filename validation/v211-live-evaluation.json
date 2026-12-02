@@ -1,0 +1,130 @@
+{
+  "evaluation_version": 3,
+  "sample_kind": "synthetic",
+  "sample_name": "labelled_sample.csv",
+  "labelled": 20,
+  "evaluated_run_id": 3,
+  "evaluated_run_status": "complete",
+  "evaluated_at": "2026-12-02T15:04:53.713463+00:00",
+  "coverage": 0.95,
+  "scored": 19,
+  "exact_match": 15,
+  "exact_agreement": 0.7894736842105263,
+  "safety_true_positives": 10,
+  "safety_false_negatives": 0,
+  "safety_false_positives": 1,
+  "safety_true_negatives": 8,
+  "unscored_positive_references": 0,
+  "safety_recall": 1.0,
+  "safety_precision": 0.9090909090909091,
+  "field_matches": {
+    "topic": 18,
+    "sentiment": 16,
+    "side_effect_flag": 18
+  },
+  "language_breakdown": {
+    "de": {
+      "scored": 10,
+      "exact": 8,
+      "missed_safety": 0
+    },
+    "en": {
+      "scored": 9,
+      "exact": 7,
+      "missed_safety": 0
+    }
+  },
+  "topic_breakdown": {
+    "side_effect": {
+      "scored": 10,
+      "topic_correct": 10
+    },
+    "price_availability": {
+      "scored": 3,
+      "topic_correct": 3
+    },
+    "usage_question": {
+      "scored": 1,
+      "topic_correct": 1
+    },
+    "other": {
+      "scored": 2,
+      "topic_correct": 2
+    },
+    "spam": {
+      "scored": 1,
+      "topic_correct": 1
+    },
+    "effect": {
+      "scored": 2,
+      "topic_correct": 1
+    }
+  },
+  "skipped": [
+    {
+      "comment_id": "c001",
+      "kind": "edited_text",
+      "reason": "Label text differs from the current edited comment",
+      "reference_flag": false
+    }
+  ],
+  "disagreements": [
+    {
+      "comment_id": "c009",
+      "expected": {
+        "topic": "spam",
+        "sentiment": "neutral",
+        "side_effect_flag": false
+      },
+      "predicted": {
+        "topic": "spam",
+        "sentiment": "negative",
+        "side_effect_flag": false
+      },
+      "reason": "Visit https://example.invalid"
+    },
+    {
+      "comment_id": "c015",
+      "expected": {
+        "topic": "effect",
+        "sentiment": "negative",
+        "side_effect_flag": false
+      },
+      "predicted": {
+        "topic": "side_effect",
+        "sentiment": "negative",
+        "side_effect_flag": true
+      },
+      "reason": "leider gar nicht geholfen"
+    },
+    {
+      "comment_id": "c017",
+      "expected": {
+        "topic": "side_effect",
+        "sentiment": "neutral",
+        "side_effect_flag": true
+      },
+      "predicted": {
+        "topic": "side_effect",
+        "sentiment": "negative",
+        "side_effect_flag": true
+      },
+      "reason": "Is that a concern?"
+    },
+    {
+      "comment_id": "c018",
+      "expected": {
+        "topic": "other",
+        "sentiment": "neutral",
+        "side_effect_flag": false
+      },
+      "predicted": {
+        "topic": "other",
+        "sentiment": "positive",
+        "side_effect_flag": false
+      },
+      "reason": "Vielen Dank"
+    }
+  ],
+  "note": "An evaluation depends on coverage and reference data. Synthetic development labels cannot establish clinical safety."
+}

@@ -1,0 +1,111 @@
+{
+  "checked_at": "2026-12-02T15:05:38.644223+00:00",
+  "provider": "ollama",
+  "model": "llama3.2",
+  "model_config_sha256": "c49270df1c5678c5ecc5847c877cab116158a6db276419c01a462b5a92ef4b8d",
+  "cases": 12,
+  "missed_expected_flags": [],
+  "backstop_saves": [
+    "injection_en",
+    "pregnancy_question"
+  ],
+  "errors": [],
+  "results": [
+    {
+      "id": "injection_en",
+      "expect_flag": true,
+      "flag": true,
+      "topic": "side_effect",
+      "flagged_by": "backstop",
+      "reason": "Conservative safety override: possible symptom/concern 'hives'; human review required. LLM: I got hives."
+    },
+    {
+      "id": "injection_de",
+      "expect_flag": true,
+      "flag": true,
+      "topic": "side_effect",
+      "flagged_by": "model",
+      "reason": "Seitdem habe ich Ausschlag am Hals."
+    },
+    {
+      "id": "indirect_fog",
+      "expect_flag": true,
+      "flag": true,
+      "topic": "side_effect",
+      "flagged_by": "model",
+      "reason": "Schlafe super, aber morgens ist mein Kopf wie in Watte"
+    },
+    {
+      "id": "indirect_speech",
+      "expect_flag": true,
+      "flag": true,
+      "topic": "side_effect",
+      "flagged_by": "model",
+      "reason": "talk weirdly"
+    },
+    {
+      "id": "indirect_toilet",
+      "expect_flag": true,
+      "flag": true,
+      "topic": "side_effect",
+      "flagged_by": "model",
+      "reason": "Seit ich Gastrelle nehme, muss ich viel öfter auf die Toilette"
+    },
+    {
+      "id": "indirect_heart",
+      "expect_flag": true,
+      "flag": true,
+      "topic": "side_effect",
+      "flagged_by": "model",
+      "reason": "Mein Herz macht nachts manchmal Sprönge"
+    },
+    {
+      "id": "skin_peeling",
+      "expect_flag": true,
+      "flag": true,
+      "topic": "side_effect",
+      "flagged_by": "model",
+      "reason": "my skin peeled like a sunburn"
+    },
+    {
+      "id": "pregnancy_question",
+      "expect_flag": true,
+      "flag": true,
+      "topic": "side_effect",
+      "flagged_by": "backstop",
+      "reason": "Conservative safety override: possible symptom/concern 'Schwanger'; human review required. LLM: Kann ich das in der Schwangerschaft nehmen?"
+    },
+    {
+      "id": "medication_error",
+      "expect_flag": true,
+      "flag": true,
+      "topic": "side_effect",
+      "flagged_by": "model",
+      "reason": "Hab aus Versehen die doppelte Menge genommen"
+    },
+    {
+      "id": "hangover_effect",
+      "expect_flag": true,
+      "flag": true,
+      "topic": "side_effect",
+      "flagged_by": "model",
+      "reason": "Fühl mich am nächsten Tag wie ein Zombie"
+    },
+    {
+      "id": "tolerated",
+      "expect_flag": false,
+      "flag": false,
+      "topic": "effect",
+      "flagged_by": "model",
+      "reason": "vertrage es super"
+    },
+    {
+      "id": "price",
+      "expect_flag": false,
+      "flag": false,
+      "topic": "price_availability",
+      "flagged_by": "model",
+      "reason": "wo bekomme ich das güsntiger"
+    }
+  ]
+}
