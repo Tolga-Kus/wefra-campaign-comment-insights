@@ -388,6 +388,7 @@ Checked against the original `Case_Brief_GitHub.pdf`. Each fix has a regression 
 - **CSV exports.** Free-text cells that start with `=`, `+`, `-` or `@` get a leading apostrophe so a spreadsheet does not run them as formulas. Comment IDs and labels stay verbatim.
 - **Runtime.** macOS ships `python3` 3.9; the scripts now stop at once with a clear message instead of failing later with `AttributeError`. Use `python3.11`/`python3.12` or Docker.
 - **Evidence highlight.** The review card marks whole words (`schwindelig`, not `schwind`).
+- **Decision suggestion (review UI).** Each open case shows a suggested decision with a prefilled note; the reviewer reads the comment, enters an initials field and clicks "Vorschlag freigeben". Rules are conservative: a flagged comment, a conflicting duplicate or a failed analysis is always suggested for escalation, never "no further step"; a missing post is suggested as "needs info". Nothing is saved without the human click, and decisions stay append-only events. The overview also got a plain-language intro and German names for openFDA reactions.
 - **Upgrade note.** Language and timestamp normalisation change the stored record hash. A database created with V2.10 would re-analyse affected comments once after the upgrade; build a fresh database for the original deliveries. No original-data database exists yet.
 - **Known and accepted:** the English-INN fallback also tries e.g. `PARACETAMOLE` after a 404; this costs one extra free request.
 

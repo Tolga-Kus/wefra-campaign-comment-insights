@@ -288,6 +288,17 @@ mark { background: #fce0a8; color: #572e17 }
 .comparison-before mark { color: #712d28; background: #f6d7ce }
 .comparison-after mark { color: #165544; background: #bde8d3 }
 .timeline { margin: 10px 0; padding: 9px 0; border-top: 1px solid var(--line) }
+.suggestion { display: grid; gap: 4px; padding: 14px; border-radius: 12px; background: #eaf7f0; border: 1px solid #b9e3cd }
+.suggestion p { margin: 0 }
+.suggestion label { margin-top: 6px }
+.suggestion-hint { color: #1f6b52; font-weight: 650 }
+.suggestion-kicker { font-size: .74rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #1f6b52 }
+.suggestion-title { font-size: 1.08rem; font-weight: 740; color: var(--ink) }
+.suggestion .actions { margin-top: 8px }
+.custom-decision, .case-more { border-top: 1px solid var(--line); padding-top: 9px }
+.custom-decision > summary, .case-more > summary { cursor: pointer; font-weight: 650; color: var(--sub) }
+.custom-decision[open] { display: grid; gap: 9px }
+.case-more { margin-top: 14px }
 .review-form { display: grid; gap: 9px; padding-top: 11px; border-top: 1px solid var(--line) }
 .status-message { min-height: 1.2em; color: #126052 }
 .status-message.error { color: var(--bad) }

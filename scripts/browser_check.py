@@ -1,6 +1,7 @@
 """Browser verification for desktop, mobile, code explanations and human review."""
 import argparse
 import csv
+import re
 import io
 import json
 import os
@@ -76,12 +77,18 @@ def check_review(page):
     page.select_option("#review-reason","flag")
     page.get_by_role("button",name="Fall prüfen c001").click()
     assert "Herzrasen" in page.locator("#drawer-body blockquote").first.inner_text()
+    if page.locator("#drawer-body .case-more").get_attribute("open") is None:
+        page.get_by_text("Mehr Details",exact=False).click()
     page.get_by_text("Verlauf · 2 Analysen",exact=False).click()
     assert page.locator("#drawer-body").get_by_text("Version 1",exact=True).is_visible()
-    page.get_by_label("Entscheidung").select_option("dismiss")
+    # A flagged comment must be suggested for escalation, never for "no further step".
+    expect(page.locator("#suggestion")).to_contain_text("An die Arzneimittelsicherheit weitergeben")
+    expect(page.get_by_label("Begründung",exact=True)).to_have_value(re.compile("Herzrasen"))
+    page.get_by_label("Name oder Kürzel").fill("")
+    page.get_by_role("button",name="Vorschlag freigeben").click()
+    expect(page.locator("#drawer-body .status-message")).to_contain_text("Kürzel")
     page.get_by_label("Name oder Kürzel").fill("TK Test")
-    page.get_by_label("Begründung",exact=True).fill("Synthetisches Beispiel im Browsertest geprüft.")
-    page.get_by_role("button",name="Entscheidung speichern").click()
+    page.get_by_role("button",name="Vorschlag freigeben").click()
     page.get_by_text("Entscheidung gespeichert.",exact=False).wait_for()
     page.get_by_role("button",name="Nächsten offenen Fall öffnen").click()
     expect(page.get_by_role("dialog")).not_to_contain_text("Kommentar c001")
@@ -94,7 +101,7 @@ def check_review(page):
         page.get_by_role("button",name="Prüfverlauf als CSV").click()
     download=event.value
     rows=list(csv.DictReader(io.StringIO(Path(download.path()).read_text(encoding="utf-8"))))
-    assert any(row["comment_id"]=="c001" and row["decision"]=="dismiss" for row in rows)
+    assert any(row["comment_id"]=="c001" and row["decision"]=="escalate" for row in rows)
     page.get_by_role("link",name="Übersicht",exact=True).click()
     with page.expect_download() as event:
         page.get_by_role("button",name="Kampagnen als CSV").click()

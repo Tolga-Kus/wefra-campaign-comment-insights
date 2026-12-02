@@ -223,6 +223,28 @@ function reviewReasons(row) {
   return causes;
 }
 
+// Suggest a decision so the reviewer only has to confirm it. Conservative on purpose:
+// anything that may be a side effect is never suggested as "no further step".
+function suggestDecision(row) {
+  const evidence = row.evidence ? " Textstelle: \u201e" + row.evidence + "\u201c." : "";
+  const product = row.product_name ? " Produkt: " + row.product_name + "." : "";
+  if (modelFlag(row)) return {decision:"escalate", title:"An die Arzneimittelsicherheit weitergeben",
+    why:"Der Kommentar nennt eine mögliche Nebenwirkung. Das muss eine Fachperson ansehen.",
+    note:"Mögliche Nebenwirkung erkannt." + evidence + product + " Zur fachlichen Prüfung weitergegeben."};
+  if (row.duplicate_conflict) return {decision:"escalate", title:"An die Arzneimittelsicherheit weitergeben",
+    why:"Derselbe Kommentar kam zweimal mit unterschiedlichem Text. Sicherheitshalber prüfen lassen.",
+    note:"Widersprüchliches Duplikat in der Lieferung. Beide Fassungen zur fachlichen Prüfung weitergegeben."};
+  if (["pending","error"].includes(row.status)) return {decision:"escalate", title:"An die Arzneimittelsicherheit weitergeben",
+    why:"Die KI konnte diesen Kommentar nicht bewerten. Ein Mensch muss ihn lesen.",
+    note:"Automatische Analyse fehlgeschlagen. Kommentar zur manuellen Prüfung weitergegeben."};
+  if (row.unresolved || row.source_id_missing) return {decision:"needs_info", title:"Fehlende Angaben nachfordern",
+    why:"Der Kommentar gehört zu einem Beitrag, der in der Lieferung fehlt. Das Produkt ist deshalb unklar.",
+    note:"Beitrag " + (row.source_post_id || "ohne ID") + " fehlt in der Lieferung. Zuordnung beim Datenlieferanten nachfragen."};
+  return {decision:"dismiss", title:"Kein weiterer Schritt",
+    why:"Kein Hinweis auf eine Nebenwirkung und keine Datenlücke.",
+    note:"Geprüft: kein Hinweis auf eine Nebenwirkung."};
+}
+
 function reviewSelection(rows, mode, reason = "all") {
   return rows.filter(row => {
     const decision = activeReview(row);
@@ -414,6 +436,7 @@ function renderTable(target, rows, page, review) {
     if (review) {
       const causes = reviewReasons(row).map(([,label]) => label);
       if (causes.length) first.append(element("div",causes.join(" · "),"note"));
+      if (!decision.closed) first.append(element("div","Vorschlag: "+suggestDecision(row).title,"note suggestion-hint"));
     }
     const context = element("div",null,"meta");
     context.append(element("strong",row.product_name || "Produkt offen"),
@@ -1075,33 +1098,40 @@ function openCase(id, comparisonVersion = null) {
   if (!row) return;
   const body = dialogContent("Kommentar " + row.id);
   const labels = [
+    ["Vorschlag",suggestDecision(row).title],
     ["Bezug",[row.product_name || "Produkt offen",row.campaign_name || "Kampagne offen",
       "Post "+(row.source_post_id || "fehlt")].join(" · ")],
     ["Auswertung",topicNames[row.topic]+" · "+(["ok","demo"].includes(row.status) ? sentimentLabels[row.sentiment] : "Analyse offen")],
-    ["Modell und Version",row.version_id ? row.model+" · "+row.version_id : "Steht aus"],
     ["Prüfstatus",reviewNames[activeReview(row).state]]
   ];
+  const technical = [["Modell und Version",row.version_id ? row.model+" · "+row.version_id : "Steht aus"]];
   const causes = reviewReasons(row).map(([,label]) => label);
   if (causes.length) labels.push(["Prüfgrund",causes.join(" · ")]);
   const usage = row.meta?.usage;
-  if (typeof row.meta?.latency_ms === "number") labels.push(["Analysedauer",fmt.format(row.meta.latency_ms)+" ms"]);
-  if (usage) labels.push(["Modell-Token",fmt.format(usage.input_tokens || 0)+" Eingabe · "+fmt.format(usage.output_tokens || 0)+" Ausgabe"]);
+  if (typeof row.meta?.latency_ms === "number") technical.push(["Analysedauer",fmt.format(row.meta.latency_ms)+" ms"]);
+  if (usage) technical.push(["Modell-Token",fmt.format(usage.input_tokens || 0)+" Eingabe · "+fmt.format(usage.output_tokens || 0)+" Ausgabe"]);
   body.append(caseQuote(row),factList(labels));
   if (row.evidence) body.append(element("p","Die hervorgehobene Textstelle wurde im Kommentar gefunden.","note"));
-  body.append(element("h3","Begründung der Auswertung"),element("p",row.reason));
+  if (row.version_id) body.append(reviewForm(row));
+  const more = document.createElement("details");
+  more.className = "case-more";
+  more.append(element("summary","Mehr Details (Begründung der KI, Technik, Verlauf)"));
+  more.append(element("h3","Begründung der Auswertung"),element("p",row.reason),factList(technical));
   const actions = element("div",null,"actions");
   actions.append(button("Markierung erklären",()=>openHelp("safety")),
     button("Versionen erklären",()=>openHelp("versions")));
   const comparison = caseComparison(row,comparisonVersion);
-  body.append(actions);
-  if (comparison) body.append(comparison);
-  body.append(caseHistory(row));
-  if (row.version_id) body.append(reviewForm(row));
+  more.append(actions);
+  if (comparison) { more.open = true; more.append(comparison); }
+  more.append(caseHistory(row));
+  body.append(more);
 }
 
 function reviewForm(row) {
   const form = element("form",null,"review-form");
-  form.append(element("h3","Menschliche Entscheidung erfassen"));
+  form.noValidate = true; // validated below with a visible German message instead of a browser bubble
+  form.append(element("h3","Deine Entscheidung"));
+  const proposal = suggestDecision(row);
   const decisionLabel = element("label","Entscheidung");
   const decision = document.createElement("select");
   for (const value of ["escalate","dismiss","needs_info","reopen"]) {
@@ -1120,6 +1150,30 @@ function reviewForm(row) {
   note.minLength = 5;
   note.maxLength = 2000;
   noteLabel.append(note);
+  decision.value = proposal.decision;
+  note.value = proposal.note;
+  const suggestion = element("div",null,"suggestion");
+  suggestion.id = "suggestion";
+  suggestion.append(element("p","Vorschlag des Programms","suggestion-kicker"),
+    element("p",proposal.title,"suggestion-title"),
+    element("p",proposal.why,"muted"),
+    element("p","Bitte zuerst den Kommentar oben lesen. Freigeben speichert deine Entscheidung mit deinem Kürzel.","note"),
+    reviewerLabel);
+  const approve = button("Vorschlag freigeben",()=>{
+    decision.value = proposal.decision;
+    note.value = proposal.note;
+    form.requestSubmit();
+  },"button primary");
+  const adjust = button("Selbst anpassen",()=>{
+    custom.open = true;
+    decision.focus();
+  });
+  const quick = element("div",null,"actions");
+  quick.append(approve,adjust);
+  suggestion.append(quick);
+  const custom = document.createElement("details");
+  custom.className = "custom-decision";
+  custom.append(element("summary","Andere Entscheidung oder eigener Text"));
   const submit = element("button","Entscheidung speichern","button");
   submit.type = "submit";
   const message = element("p","","status-message");
@@ -1127,13 +1181,15 @@ function reviewForm(row) {
   form.append(element("p",embedded.interactive ?
     "Die Entscheidung wird in der lokalen Datenbank gespeichert." :
     "In dieser Vorschau bleibt die Entscheidung in deinem Browser. Mit dem CSV-Export kannst du sie mitnehmen.","note"),
-    decisionLabel,reviewerLabel,noteLabel,submit,message);
+    suggestion,custom,message);
+  custom.append(decisionLabel,noteLabel,submit);
   form.addEventListener("submit",async event => {
     event.preventDefault();
     const data = {comment_id:row.id,version_id:row.version_id,decision:decision.value,
       reviewer:reviewer.value.trim(),note:note.value.trim()};
     if (!data.reviewer || data.note.length < 5) {
-      message.textContent="Bitte gib ein Kürzel und mindestens fünf Zeichen Begründung ein.";
+      message.textContent="Bitte gib oben dein Kürzel ein (z. B. TK) und mindestens fünf Zeichen Begründung.";
+      if (!data.reviewer) reviewer.focus();
       return;
     }
     submit.disabled=true;
