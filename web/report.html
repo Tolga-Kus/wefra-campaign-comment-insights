@@ -17,15 +17,16 @@
     </a>
     <nav id="screen-nav" aria-label="Arbeitsbereiche">
       <p class="nav-group" aria-hidden="true">Ergebnisse</p>
-      <a href="#overview" aria-current="page">Übersicht</a>
-      <a href="#review">Prüfliste <span id="nav-count" class="nav-count" hidden></span></a>
-      <a href="#all">Kommentare</a>
+      <a href="#overview" aria-current="page"><span class="nav-text">Übersicht<small aria-hidden="true">Wie steht es gerade?</small></span></a>
+      <a href="#review"><span class="nav-text">Prüfliste<small aria-hidden="true">Hier entscheidest du</small></span> <span id="nav-count" class="nav-count" hidden></span></a>
+      <a href="#all"><span class="nav-text">Kommentare<small aria-hidden="true">Alle Kommentare durchsuchen</small></span></a>
       <p class="nav-group" aria-hidden="true">Technik und Nachweise</p>
-      <a href="#runs">Lieferungen</a>
-      <a href="#evaluation">Modellvergleich</a>
-      <a href="#backups">Sicherungen</a>
-      <a href="#submission">Abgabecheck</a>
+      <a href="#runs"><span class="nav-text">Lieferungen<small aria-hidden="true">Welche Dateien kamen an?</small></span></a>
+      <a href="#evaluation"><span class="nav-text">Modellvergleich<small aria-hidden="true">Wie gut ist die KI?</small></span></a>
+      <a href="#backups"><span class="nav-text">Sicherungen<small aria-hidden="true">Datenbank sichern</small></span></a>
+      <a href="#submission"><span class="nav-text">Abgabecheck<small aria-hidden="true">Ist alles bereit?</small></span></a>
     </nav>
+    <button class="side-action tour-start" type="button" id="tour-start">Rundgang: So geht die Seite <span aria-hidden="true">▶</span></button>
     <button class="side-action" type="button" id="show-code">Code verstehen <span aria-hidden="true">↗</span></button>
   </aside>
 
@@ -67,7 +68,7 @@
           </ol>
           <div class="hero-actions">
             <a class="button primary hero-cta" href="#review">Prüfung starten <span aria-hidden="true">→</span></a>
-            <a class="button ghost" href="#all">Alle Kommentare</a>
+            <button type="button" class="button ghost tour-pulse" id="hero-tour">Erst den Rundgang ansehen (1 Minute)</button>
           </div>
         </div>
         <figure class="radar-wrap" aria-labelledby="radar-caption">
@@ -225,6 +226,17 @@
     </section>
     <noscript><p class="notice">Für die interaktive Auswertung ist JavaScript erforderlich. Die Daten stehen auch in der Ergebnis-CSV.</p></noscript>
   </main>
+  <div id="tour-hole" class="tour-hole" hidden></div>
+  <section id="tour-card" class="tour-card" role="dialog" aria-modal="false" aria-labelledby="tour-title" hidden>
+    <p class="tour-step" id="tour-step"></p>
+    <h2 id="tour-title"></h2>
+    <p id="tour-text"></p>
+    <div class="tour-actions">
+      <button type="button" class="button ghost" id="tour-back">Zurück</button>
+      <button type="button" class="button primary" id="tour-next">Weiter</button>
+      <button type="button" class="tour-close" id="tour-close" aria-label="Rundgang beenden">×</button>
+    </div>
+  </section>
 </div>
 <dialog id="drawer" aria-labelledby="drawer-title">
   <header class="dialog-head"><h2 id="drawer-title"></h2><form method="dialog"><button class="button" type="submit" autofocus>Schließen <span aria-hidden="true">×</span></button></form></header>

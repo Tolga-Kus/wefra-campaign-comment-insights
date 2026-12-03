@@ -625,3 +625,42 @@ mark { background: #ffb54733; color: #ffd796; border-radius: 4px; padding: 0 3px
 }
 
 .split { align-items: start }
+
+/* Navigation hints and guided tour */
+.nav-text { display: grid; gap: 1px; min-width: 0 }
+.nav-text small { font-size: .7rem; font-weight: 450; color: #8aa3b7; line-height: 1.25 }
+nav a[aria-current="page"] .nav-text small { color: #9fe9cd }
+.tour-start {
+  margin-top: 21px; border-color: #ffb54766; color: #ffe1ad;
+  background: linear-gradient(90deg, #ffb5471f, transparent);
+}
+.tour-start + .side-action { margin-top: 8px }
+.tour-pulse { border-color: #ffb54788; color: #ffe1ad; animation: pulse-ring 2.4s infinite }
+.tour-hole {
+  position: fixed; left: 0; top: 0; z-index: 40; pointer-events: none; border-radius: 18px;
+  box-shadow: 0 0 0 9999px #02070dd9, 0 0 0 2px var(--amber), 0 0 40px 6px #ffb54766;
+  transition: transform .45s var(--ease-out), width .45s var(--ease-out), height .45s var(--ease-out);
+}
+.tour-card {
+  position: fixed; z-index: 41; left: 50%; bottom: 24px; transform: translateX(-50%);
+  width: min(560px, calc(100% - 24px)); padding: 20px 22px 16px; border-radius: 20px;
+  background: linear-gradient(160deg, #1c2a1f, #0f1d2a); border: 1px solid #ffb54766;
+  box-shadow: 0 30px 80px -10px #000, 0 0 50px -20px var(--amber); animation: rise .35s var(--ease-out);
+}
+.tour-card h2 { font-size: 1.6rem; text-transform: uppercase; color: #fff; margin: 2px 0 6px }
+.tour-card p { margin: 0; color: #d6e3ec; font-size: 1rem; line-height: 1.5 }
+.tour-step { font: .72rem var(--font-mono) !important; letter-spacing: .12em; text-transform: uppercase; color: var(--amber) !important }
+.tour-actions { display: flex; gap: 10px; align-items: center; margin-top: 16px }
+.tour-actions .primary { margin-left: auto }
+.tour-close { position: absolute; top: 10px; right: 12px; width: 32px; height: 32px; border: 0; border-radius: 50%; background: #ffffff12; color: var(--ink); font-size: 1.2rem; cursor: pointer }
+.tour-close:hover { background: #ffffff24 }
+body.touring { overflow-anchor: none }
+@keyframes pulse-ring { 0% { box-shadow: 0 0 0 0 #ffb54766 } 70% { box-shadow: 0 0 0 12px #ffb54700 } 100% { box-shadow: 0 0 0 0 #ffb54700 } }
+@media (max-width: 760px) {
+  .nav-text small { display: none }
+  .tour-start { grid-column: 1 / -1; grid-row: 3; margin: 0 }
+  .tour-start + .side-action { margin: 0 }
+  .tour-card { bottom: 12px; padding: 16px }
+  .tour-card h2 { font-size: 1.3rem }
+}
+body.touring * { scroll-margin-top: 28px }

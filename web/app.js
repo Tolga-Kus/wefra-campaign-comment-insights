@@ -20,13 +20,13 @@ const runNames = {
 };
 const sentimentLabels = {positive:"Positiv",neutral:"Neutral",negative:"Negativ",open:"Analyse offen"};
 const screens = {
-  overview:["Übersicht","Das Wichtigste auf einen Blick: Prüffälle, Stimmung je Kampagne und Nebenwirkungen je Produkt."],
-  review:["Prüfliste","Markierte Kommentare ansehen, einordnen und die Entscheidung festhalten."],
-  all:["Kommentare","Kommentartext, Kampagne, Produkt und Modellbefund durchsuchen."],
-  runs:["Lieferungen","Dateien vorprüfen und den automatischen Import verfolgen."],
-  evaluation:["Modellvergleich","Modellergebnisse mit vorab vergebenen Bewertungen abgleichen."],
-  backups:["Sicherungen","Datenbankstände sichern und vorhandene Wiederherstellungspunkte prüfen."],
-  submission:["Abgabecheck","Prüfe Datenherkunft, Verarbeitung und die gespeicherte Ergebnisdatei."]
+  overview:["Übersicht","Hier siehst du auf einen Blick, wie es steht. Unklar? Klick links auf „Rundgang“."],
+  review:["Prüfliste","So geht's: Bei einem Fall auf „Fall prüfen“ klicken, Kommentar lesen, Kürzel eintragen, „Vorschlag freigeben“. Fertig."],
+  all:["Kommentare","Alle Kommentare. Oben unter „Ergebnisse filtern“ kannst du nach Produkt, Kampagne oder Wort suchen."],
+  runs:["Lieferungen","Für Technik-Interessierte: welche Dateien angekommen sind und was beim Einlesen aufgefallen ist."],
+  evaluation:["Modellvergleich","Für Technik-Interessierte: Wie oft lag die KI bei Beispielen mit bekannter Antwort richtig?"],
+  backups:["Sicherungen","Ein Klick auf „Sicherung erstellen“ speichert eine Kopie der Datenbank. Nichts wird gelöscht."],
+  submission:["Abgabecheck","Für Prüfer: Ist die Ergebnisdatei vollständig und stammt sie aus echten Daten?"]
 };
 const issueNames = {
   duplicate_id:"Doppelte ID", empty_comment:"Leerer Kommentar", invalid_timestamp:"Ungültige Zeitangabe",
@@ -306,6 +306,79 @@ function idHash(text) {
   let hash = 2166136261;
   for (const char of String(text)) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
   return (hash >>> 0) / 4294967295;
+}
+
+// Guided tour: dims the page, cuts a lit "hole" around one element and explains it in one sentence.
+const TOUR_STEPS = [
+  {screen:"overview", target:"#intro .hero-copy", title:"Worum geht es?",
+    text:"Eine (erfundene) Pharmafirma bekommt Kommentare zu ihrer Werbung. Das Programm sucht darin nach möglichen Nebenwirkungen. Die große orange Zahl sagt: So viele Kommentare muss sich noch ein Mensch ansehen."},
+  {screen:"overview", target:".radar-wrap", title:"Das Radar",
+    text:"Jeder Punkt ist ein Kommentar, in dem eine Nebenwirkung stecken könnte. Orange heißt: noch offen. Grün heißt: schon entschieden. Ein Klick auf einen Punkt öffnet den Kommentar."},
+  {screen:"overview", target:"#metrics", title:"Die vier Zahlen",
+    text:"Von links: alle Kommentare, davon mit möglicher Nebenwirkung, davon noch offen, und wie viele einem Produkt zugeordnet sind. Das Fragezeichen erklärt jede Zahl."},
+  {screen:"overview", target:"#analysis .panel:first-child", title:"Stimmung je Kampagne",
+    text:"Ein Balken pro Werbekampagne. Grün = Leute finden es gut, grau = neutral, rot = Leute sind unzufrieden."},
+  {screen:"overview", target:"#analysis .panel:last-child", title:"Nebenwirkungen je Produkt",
+    text:"Pro Produkt: wie viele Kommentare eine mögliche Nebenwirkung nennen. Darunter, was in den USA offiziell am häufigsten gemeldet wurde (Daten der US-Behörde FDA)."},
+  {screen:"overview", target:'#screen-nav a[href="#review"]', title:"Hier arbeitest du",
+    text:"In der Prüfliste stehen alle offenen Fälle. Die Zahl zeigt, wie viele noch fehlen. Alles unter „Technik und Nachweise“ brauchst du nicht – das ist für Prüfer."},
+  {screen:"overview", target:".hero-cta", title:"Jetzt du",
+    text:"Klick auf „Prüfung starten“, dann: Kommentar lesen → Kürzel eintragen → „Vorschlag freigeben“. Das Programm hat schon alles ausgefüllt. Du bestätigst nur."}
+];
+let tourIndex = -1;
+
+function tourPlace() {
+  const step = TOUR_STEPS[tourIndex];
+  const target = step && document.querySelector(step.target);
+  const hole = $("tour-hole");
+  if (!target) { hole.hidden = true; return; }
+  const rect = target.getBoundingClientRect();
+  const pad = 8;
+  hole.hidden = false;
+  hole.style.transform = "translate(" + (rect.left - pad) + "px," + (rect.top - pad) + "px)";
+  hole.style.width = (rect.width + pad * 2) + "px";
+  hole.style.height = (rect.height + pad * 2) + "px";
+}
+
+function tourShow(index) {
+  if (index < 0 || index >= TOUR_STEPS.length) { tourEnd(); return; }
+  tourIndex = index;
+  const step = TOUR_STEPS[index];
+  if (location.hash.slice(1) !== step.screen) { location.hash = step.screen; showScreen(step.screen); }
+  $("tour-step").textContent = "Schritt " + (index + 1) + " von " + TOUR_STEPS.length;
+  $("tour-title").textContent = step.title;
+  $("tour-text").textContent = step.text;
+  $("tour-back").disabled = index === 0;
+  $("tour-next").textContent = index === TOUR_STEPS.length - 1 ? "Fertig – los geht's" : "Weiter";
+  $("tour-card").hidden = false;
+  document.body.classList.add("touring");
+  document.querySelector(step.target)?.scrollIntoView({block:"start", behavior: prefersStill ? "auto" : "smooth"});
+  tourPlace();
+  setTimeout(tourPlace, 450);
+  $("tour-next").focus();
+}
+
+function tourEnd() {
+  tourIndex = -1;
+  $("tour-card").hidden = true;
+  $("tour-hole").hidden = true;
+  document.body.classList.remove("touring");
+}
+
+function initTour() {
+  $("tour-start").addEventListener("click", () => tourShow(0));
+  $("hero-tour").addEventListener("click", () => tourShow(0));
+  $("tour-next").addEventListener("click", () => tourShow(tourIndex + 1));
+  $("tour-back").addEventListener("click", () => tourShow(tourIndex - 1));
+  $("tour-close").addEventListener("click", tourEnd);
+  document.addEventListener("keydown", event => {
+    if (tourIndex < 0) return;
+    if (event.key === "Escape") tourEnd();
+    if (event.key === "ArrowRight") tourShow(tourIndex + 1);
+    if (event.key === "ArrowLeft" && tourIndex > 0) tourShow(tourIndex - 1);
+  });
+  window.addEventListener("resize", () => { if (tourIndex >= 0) tourPlace(); });
+  window.addEventListener("scroll", () => { if (tourIndex >= 0) tourPlace(); }, {passive:true});
 }
 
 function renderRadar(rows) {
@@ -1496,6 +1569,7 @@ window.addEventListener("popstate",()=>showScreen(location.hash.slice(1) || "ove
 $("refresh").hidden = !embedded.interactive;
 refreshView();
 showScreen(location.hash.slice(1) || "overview");
+initTour();
 if (embedded.interactive) {
   refreshFromButton();
   window.setInterval(pollProgress,6000);

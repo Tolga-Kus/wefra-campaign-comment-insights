@@ -47,6 +47,25 @@ def check_layout(page,width):
     expect(page.locator("#metrics .number").first).to_have_text("22")
     assert not page.evaluate("document.documentElement.scrollWidth > innerWidth"),width
 
+def check_tour(page):
+    """The guided tour walks all steps, lights the radar, closes and leaves the overview usable."""
+    page.get_by_role("link",name="Übersicht",exact=True).click()
+    page.locator("#hero-tour").click()
+    card = page.get_by_role("dialog",name="Worum geht es?")
+    expect(card).to_be_visible()
+    expect(page.locator("#tour-step")).to_have_text("Schritt 1 von 7")
+    page.locator("#tour-next").click()
+    expect(page.locator("#tour-title")).to_have_text("Das Radar")
+    expect(page.locator("#tour-hole")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator("#tour-card")).to_be_hidden()
+    page.locator("#tour-start").click()
+    for _ in range(7):
+        page.locator("#tour-next").click()
+    expect(page.locator("#tour-card")).to_be_hidden()
+    expect(page.locator("#tour-hole")).to_be_hidden()
+
+
 def check_code(page):
     """Open a contextual explanation, jump to real code and inspect a line."""
     page.get_by_role("link", name="Lieferungen", exact=True).click()
@@ -207,6 +226,7 @@ def main():
             check_layout(page,width)
             if args.screenshot and width==1440:
                 page.screenshot(path=str(args.screenshot))
+            check_tour(page)
             check_code(page)
             check_workflow(page,live,args.expect_archive)
             if width==390:
@@ -214,7 +234,7 @@ def main():
             check_backups(page,live,width)
             check_submission_and_changes(page,width)
             assert not errors,errors
-            results.append({"width":width,"navigation":"passed","filters":"passed","explanations":"passed",
+            results.append({"width":width,"navigation":"passed","tour":"passed","filters":"passed","explanations":"passed",
                             "workflow":"checked_live" if live else "checked_static","backups":"passed",
                             "submission_and_changes":"passed",
                             "saved_review":"passed" if width==390 else "not exercised",
