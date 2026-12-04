@@ -208,3 +208,16 @@ class FollowUpWithoutProductsTests(unittest.TestCase):
                                   "VALUES ('now','delivery_2','none','none','test') RETURNING id").fetchone()[0]
             with self.assertRaises(DataError):
                 ingest(conn, self.root / "delivery_2", run_id)
+
+    def test_watcher_proves_replay_of_follow_up_without_products(self):
+        # Regression V2.12: prove_replay indexed products.csv unconditionally (KeyError on originals).
+        output_dir = TemporaryDirectory()
+        self.addCleanup(output_dir.cleanup)
+        output = Path(output_dir.name) / "out"
+        with patch.dict("os.environ", {"DATABASE_URL": "", "BACKUP_DIR": ""}), \
+                redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+            result = watch_main([str(self.root), "--once", "--prove-replay", "--output", str(output),
+                                 "--provider", "demo", "--fda", "offline"])
+        self.assertEqual(result, 0)
+        status = json.loads((output / "automation.json").read_text(encoding="utf-8"))
+        self.assertEqual(status["counts"]["complete"], 2)

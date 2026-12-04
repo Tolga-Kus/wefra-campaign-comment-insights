@@ -209,7 +209,9 @@ def prove_replay(args, target, classifier, candidate):
         last_second = conn.execute("""SELECT summary_json FROM runs WHERE LOWER(delivery)='delivery_2'
             ORDER BY id DESC LIMIT 1""").fetchone()
         last = conn.execute("SELECT id,delivery,summary_json FROM runs ORDER BY id DESC LIMIT 1").fetchone()
-    fingerprint = signature({f"{table}.csv": source.files[f"{table}.csv"] for table in TABLES})
+    # Follow-up deliveries may omit products.csv; hash exactly the CSVs that were imported.
+    fingerprint = signature({f"{table}.csv": source.files[f"{table}.csv"] for table in TABLES
+                             if f"{table}.csv" in source.files})
     if not last_second or json.loads(last_second[0]).get("ingestion", {}).get("input_sha256") != fingerprint:
         raise PipelineError("Die zweite Lieferung im Eingang stimmt nicht mit dem letzten Import überein.")
     proof = check_submission(target, args.output)
