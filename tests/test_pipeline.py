@@ -62,6 +62,21 @@ class PipelineTests(unittest.TestCase):
         self.assertIsNone(conn.execute("SELECT post_id FROM comments WHERE id='e2'").fetchone()[0])
         self.assertIsNotNone(conn.execute("SELECT 1 FROM data_issues WHERE issue='parent_id_case_normalised' AND record_id='e1'").fetchone())
         self.assertEqual(dict(conn.execute("SELECT id,language FROM comments").fetchall()),{"e1":"de","e2":"de"});conn.close()
+    def test_parent_ids_differing_only_in_zero_padding_are_linked(self):
+        # Regression V2.12: original campaign C07 points to product 'P1' while the product is 'P01'.
+        self.write_rows("campaigns.csv",[["campaign_id","campaign_name","product_id"],
+            ["camp01","Gute Nacht","prod1"],["camp02","Entspannt genießen","PROD002"],["camp03","Haut","prod9"]])
+        self.process();conn=self.read()
+        linked=dict(conn.execute("SELECT id,product_id FROM campaigns").fetchall())
+        self.assertEqual(linked,{"camp01":"prod01","camp02":"prod02","camp03":None})
+        self.assertEqual(conn.execute("SELECT source_product_id FROM campaigns WHERE id='camp01'").fetchone()[0],"prod1")
+        self.assertEqual({r[0] for r in conn.execute(
+            "SELECT record_id FROM data_issues WHERE issue='parent_id_format_normalised'")},{"camp01","camp02"});conn.close()
+    def test_zero_padding_link_needs_exactly_one_candidate(self):
+        from campaign_insights.ingest import id_key
+        self.assertEqual(id_key("P1"),id_key("p01"));self.assertEqual(id_key("PO0043"),id_key("po43"))
+        self.assertNotEqual(id_key("P1"),id_key("P10"));self.assertNotEqual(id_key("P1"),id_key("Q1"))
+        self.assertEqual(id_key("abc"),"abc")
     def test_repeat_delivery_calls_no_classifier(self):
         self.process()
         with patch.object(self.classifier,"classify",side_effect=AssertionError("must use cache")):
@@ -272,6 +287,15 @@ class TimestampFormatTests(unittest.TestCase):
             self.assertEqual(timestamp(raw), expected, raw)
         self.assertEqual(timestamp("25.11.2026"), "2026-11-25T00:00:00+00:00")
 
+    def test_us_twelve_hour_export_is_month_first(self):
+        # Regression V2.12: 172 original created_at values like '12/31/2025 02:16 PM' were left empty.
+        from campaign_insights.ingest import timestamp
+        self.assertEqual(timestamp("12/31/2025 02:16 PM"),"2025-12-31T14:16:00+00:00")
+        self.assertEqual(timestamp("01/08/2026 06:44 PM"),"2026-01-08T18:44:00+00:00")
+        self.assertEqual(timestamp("02/10/2026 12:10 AM"),"2026-02-10T00:10:00+00:00")
+        self.assertEqual(timestamp("02/10/2026 12:10 pm"),"2026-02-10T12:10:00+00:00")
+        for raw in ("13/01/2026 01:00 PM","01/08/2026 13:00 PM","01/08/2026 00:30 AM","01.08.2026 06:44 PM"):
+            self.assertIsNone(timestamp(raw),raw)
     def test_ambiguous_or_invalid_values_stay_empty(self):
         from campaign_insights.ingest import timestamp
         for raw in ("03/04/2026", "31.02.2026", "yesterday", "12", "99999999999999999999"):

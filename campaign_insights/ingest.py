@@ -34,11 +34,15 @@ class DataError(ValueError):
 def clean(value) -> str:
     return unicodedata.normalize("NFC", str(value or "").replace("\x00","").replace("\ufeff","").replace("\r\n","\n")).strip()
 
-DATE_TIME = re.compile(r"(\d{1,4})([./])(\d{1,2})\2(\d{1,4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?")
+DATE_TIME = re.compile(r"(\d{1,4})([./])(\d{1,2})\2(\d{1,4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*([AaPp][Mm]))?)?")
 
 
 def _from_parts(year: int, month: int, day: int, match) -> datetime | None:
     hour, minute, second = (int(match[i] or 0) for i in (5, 6, 7))
+    if match[8]:                                # 12-hour clock: 12 AM is midnight, 12 PM is noon
+        if not 1 <= hour <= 12:
+            return None
+        hour = hour % 12 + (12 if match[8].casefold() == "pm" else 0)
     try:
         return datetime(year, month, day, hour, minute, second, tzinfo=timezone.utc)
     except ValueError:
@@ -60,6 +64,8 @@ def _non_iso(value: str) -> datetime | None:
         return _from_parts(first, second, third, match)
     if len(match[4]) != 4:
         return None
+    if match[8]:                                # 12/31/2025 02:16 PM: AM/PM marks a US month-first export
+        return _from_parts(third, first, second, match) if sep == "/" else None
     if sep == ".":                              # German 25.11.2026
         return _from_parts(third, second, first, match)
     if first > 12 >= second:                    # 25/11/2026
@@ -249,19 +255,36 @@ def normalise(table: str, row: dict) -> tuple[dict, list[tuple[str,str]]]:
     out["raw_json"] = json.dumps(row,ensure_ascii=False,sort_keys=True)
     return out, problems
 
+ID_PARTS = re.compile(r"([^\d]*?)0*(\d+)")
+
+
+def id_key(ident: str) -> str:
+    """Case- and zero-padding-insensitive key: 'P1', 'p01' and 'P001' compare equal; 'P10' does not."""
+    folded = ident.casefold()
+    match = ID_PARTS.fullmatch(folded)
+    return f"{match[1]}{int(match[2])}" if match else folded
+
+
 def link_case_variants(conn, run_id, table, foreign, parent):
-    """Link IDs that differ from exactly one parent ID only by letter case (POST01 -> post01)."""
-    parents = {}
-    for (ident,) in conn.execute(f"SELECT id FROM {parent}"):
-        parents.setdefault(ident.casefold(), []).append(ident)
-    unresolved = conn.execute(f"SELECT id,source_{foreign}_id AS source FROM {table} "
-                              f"WHERE {foreign}_id IS NULL AND source_{foreign}_id<>''").fetchall()
-    for row in unresolved:
-        matches = parents.get(row["source"].casefold(), [])
-        if len(matches) == 1:
-            conn.execute(f"UPDATE {table} SET {foreign}_id=? WHERE id=?", (matches[0], row["id"]))
-            issue(conn,run_id,table,None,row["id"],"parent_id_case_normalised",
-                  f"{parent} ID {row['source']!r} linked to {matches[0]!r} (differs only in letter case)")
+    """Link IDs that match exactly one parent ID after ignoring letter case, then zero padding.
+
+    POST01 -> post01 is a case variant; P1 -> P01 (original campaign C07) a padding variant.
+    Ambiguous keys (two candidates) stay unresolved and go to human review.
+    """
+    passes = (("parent_id_case_normalised", str.casefold, "differs only in letter case"),
+              ("parent_id_format_normalised", id_key, "differs only in letter case or leading zeros"))
+    for kind, key, explanation in passes:
+        parents = {}
+        for (ident,) in conn.execute(f"SELECT id FROM {parent}"):
+            parents.setdefault(key(ident), []).append(ident)
+        unresolved = conn.execute(f"SELECT id,source_{foreign}_id AS source FROM {table} "
+                                  f"WHERE {foreign}_id IS NULL AND source_{foreign}_id<>''").fetchall()
+        for row in unresolved:
+            matches = parents.get(key(row["source"]), [])
+            if len(matches) == 1:
+                conn.execute(f"UPDATE {table} SET {foreign}_id=? WHERE id=?", (matches[0], row["id"]))
+                issue(conn,run_id,table,None,row["id"],kind,
+                      f"{parent} ID {row['source']!r} linked to {matches[0]!r} ({explanation})")
 
 
 def ingest(conn, folder: str | Path, run_id: int) -> dict:
