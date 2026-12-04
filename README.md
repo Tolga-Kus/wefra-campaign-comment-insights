@@ -2,7 +2,7 @@
 
 A Python pipeline and review workspace for the WEFRA LIFE Junior Software Developer case study. It imports social-media CSV deliveries into SQLite, enriches ingredients with openFDA reaction counts, screens comments with an LLM, and preserves all potentially relevant comments for human review.
 
-**Current input limitation:** The email attachment contained the brief, but not the referenced employer CSV exports or labelled sample. The repository therefore includes clearly marked synthetic fixtures. Verification uses two clearly marked fictional deliveries, plus a 3,100-comment scale fixture. The original data is pending.
+**Input status (4 December 2026):** WEFRA re-sent the case as a ZIP on 4 December 2026. It contains the brief, `data/delivery_1/` (products, campaigns, posts, comments), `data/delivery_2/` (campaigns, posts, comments; no `products.csv` because no product changed) and `labelled_sample.csv`. Both deliveries were processed with a real local model (Ollama `llama3.2`), live openFDA and the replay proof; results are in [Results on the original WEFRA data](#results-on-the-original-wefra-data). The synthetic fixtures under `examples/` remain for tests and the demo and are never presented as employer results.
 
 ## In two minutes
 
@@ -121,6 +121,22 @@ erDiagram
 
 The first three foreign-key relationships are nullable only when a supplied parent is missing. The original source_product_id/source_campaign_id/source_post_id is always retained. Foreign-key checks are enabled on every connection. IDs are strings so leading zeros survive. raw_json preserves unrecognised input columns and original values.
 
+## What the original WEFRA exports contained
+
+Counted by `python3 check_deliveries.py data` with the production importer.
+
+| Found in the original data | Where / how many | What the pipeline does and why |
+| --- | --- | --- |
+| Duplicate IDs | comments: 75 in delivery 1, 11 in delivery 2; post `PO0011`; campaign `C05` | Merge by ID; the newer timestamp wins, otherwise the last row. One duplicate in delivery 2 (`CM000276`) has a different wording ("… mouth is like a desert … EDIT: …"), so both texts are kept and the comment goes to human review. |
+| Comments whose post does not exist | 29 comments in total: 25 in delivery 1, re-sent in delivery 2 plus 4 new (post IDs such as `PO9682`) | Kept with the original post ID, analysed, and listed for human review. See the answer below. |
+| Campaign points to product `P1`, product is `P01` | campaign `C07` "Exam Season Sleep" (256 comments) | Linked to `P01` because the IDs differ only in leading zeros and exactly one product matches; logged as `parent_id_format_normalised`. The source value `P1` stays stored. |
+| US 12-hour timestamps `12/31/2025 02:16 PM` | 122 in delivery 1, 25 in delivery 2 | Parsed month-first: 107 values have a day above 12 in the second position, none contradict it. Plain `03/04/2026` without AM/PM stays ambiguous and empty. |
+| HTML entities in comment text (`&amp;`, `&lt;3`) | 66 in delivery 1, 13 in delivery 2 | Decoded before analysis so the model sees the real text; raw value kept in `raw_json`; logged as `html_entity_decoded`. |
+| Empty comments | 19 in delivery 1, 2 in delivery 2 | Kept and sent to human review; no text is no evidence of safety. |
+| Surrounding whitespace / Unicode variants | 77 in delivery 1, 10 in delivery 2 | Trimmed and NFC-normalised; inner text unchanged. |
+| Changed records in delivery 2 | 30 updated, 50 unchanged, 449 new | Only new or changed comments are sent to the model (464 calls in delivery 2, 3,000 results reused). |
+| `products.csv` missing in delivery 2 | delivery 2 | Accepted for follow-up deliveries when products are already known; delivery 1 and an empty database still require it. |
+
 ## Cleaning decisions and observed synthetic problems
 
 These observations describe the supplied **synthetic fixtures**, not missing employer data.
@@ -141,7 +157,7 @@ These observations describe the supplied **synthetic fixtures**, not missing emp
 | Broken CSV or unknown required headers | Fail before importing any of the four entity files. The run failure remains in the audit table. |
 | Source HTML or script-like text | Store as data. Escape the embedded JSON and render values through textContent. It is never executed. |
 
-**Answer to the brief's orphan-post question:** We keep those comments, analyse them with the context available, and include them in human review with the original post ID visible. They are not deleted and are not assigned to an invented product. A later delivery can repair the relationship. A changed semantic product context triggers fresh classification.
+**Answer to the brief's orphan-post question:** We keep those comments, analyse them with the context available, and include them in human review with the original post ID visible. They are not deleted and are not assigned to an invented product. A later delivery can repair the relationship. A changed semantic product context triggers fresh classification. In the original exports this affected 29 comments (25 in delivery 1; delivery 2 re-sent them, still without their posts, and added 4 more). Deleting them was not an option: an orphaned comment can still describe a side effect, and in pharma a missed side effect is worse than an incomplete relationship.
 
 ### Observations from the synthetic rehearsal
 
@@ -394,4 +410,38 @@ Checked against the original `Case_Brief_GitHub.pdf`. Each fix has a regression 
 - **Upgrade note.** Language and timestamp normalisation change the stored record hash. A database created with V2.10 would re-analyse affected comments once after the upgrade; build a fresh database for the original deliveries. No original-data database exists yet.
 - **Known and accepted:** the English-INN fallback also tries e.g. `PARACETAMOLE` after a 404; this costs one extra free request.
 
-Results are recorded in [VALIDATION.md](VALIDATION.md). The original WEFRA deliveries are still missing, so no result on original data exists yet.
+Results are recorded in [VALIDATION.md](VALIDATION.md). Results on the original WEFRA data follow in the next section.
+
+## Results on the original WEFRA data
+
+Run on 4 December 2026 with the commands from the hand-in gate:
+
+```sh
+python3 check_deliveries.py data                       # input_ready: true
+python3 watch.py data --once --prove-replay --output output/original --fda live --provider ollama --model llama3.2
+python3 verify_submission.py --output output/original --export output/classified_comments.csv   # status: ready, exit 0
+```
+
+| Check | Result |
+| --- | --- |
+| Comments in the database / in `classified_comments.csv` | 3,464 / 3,464, exactly the five required columns |
+| Analysed by the real model (`llama3.2`, local) | 3,464 of 3,464; 0 failures; 0 demo results |
+| Delivery 1 | 3,030 model calls |
+| Delivery 2 | 464 model calls (new or changed comments); 3,000 earlier results reused |
+| Delivery 2 again (replay proof) | 0 model calls, 3,464 results reused, 0 new rows |
+| openFDA (live) | all 3 active ingredients enriched |
+| Possible side effect (`side_effect_flag = true`) | 1,210 (Dermolyx 492, Gastrelle 397, Calmeryn Night 306, no product 15); 321 of them were added by the keyword safety net on top of the model |
+| Human review list | 1,224 comments (flags plus orphans, empty texts and the conflicting duplicate) |
+| Sentiment | 1,588 positive, 574 neutral, 1,302 negative |
+
+**Bonus A on `labelled_sample.csv` (20 comments, labels never used for tuning):**
+
+| Measure | Result |
+| --- | --- |
+| All three fields correct | 10 / 20 |
+| Topic / sentiment / side-effect flag correct | 12 / 17 / 14 of 20 |
+| Side-effect comments found (recall) | **3 of 3**, none missed |
+| False alarms | 6 of 17 harmless comments flagged |
+
+Where it goes wrong, and why: the model treats the *condition the product treats* as a side effect ("Beste Creme für meine trockenen juckenden Hände", "It stopped my itching in a day"), and reads "doesn't work" or a price complaint as a problem with the drug. One of these flags comes from the keyword safety net (the word "itch"), the others from the model. One flag is a pregnancy question; a pharmacovigilance team would usually want to see that anyway. The model also calls neutral spam "negative". This matches the brief's rule: a false alarm is acceptable, a missed side effect is not. With more time: give the prompt the indication of each product ("itching is why people use Dermolyx"), compare a larger local model (e.g. `qwen2.5:7b`) on the same sample, and label more than 20 comments before trusting any precision number.
+

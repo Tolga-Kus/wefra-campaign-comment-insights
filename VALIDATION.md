@@ -1,5 +1,24 @@
 # Verification record
 
+## V2.12 | Original WEFRA data (2026-12-04)
+
+WEFRA re-sent the case as a ZIP on 4 December 2026 (brief, `data/delivery_1`, `data/delivery_2` without `products.csv`, `labelled_sample.csv`). The brief PDF is byte-identical to the one from 30 November (SHA-256 `48a0e288…`). Run on macOS (Apple Silicon), Python 3.11.15, Ollama 0.40.19 with local `llama3.2`, live openFDA.
+
+| Check | Observed result |
+| --- | --- |
+| `check_deliveries.py data` | Before the fix: delivery 2 `missing` (`products.csv`). After: exit 0, `input_ready: true`, `data_kind: supplied`, labelled sample valid (20 rows). |
+| First full run | Both deliveries analysed, then the replay proof crashed with `KeyError: 'products.csv'` (fixed in `838f6b9`, regression test added). |
+| Data problems found on the original files | HTML entities (79 comments), campaign `C07` → `P1` instead of `P01` (256 comments without product), 147 US timestamps with AM/PM. Fixed in `261a533` and `1ddae39` with regression tests; full rerun from an empty database afterwards. |
+| Final `watch.py data --once --prove-replay --output output/original --fda live --provider ollama --model llama3.2` | Exit 0. Delivery 1: 3,030 model calls, 0 failures. Delivery 2: 464 model calls, 3,000 reused, 0 failures. Replay of delivery 2: 0 model calls, 3,464 reused. About 28 minutes of inference in total. |
+| `verify_submission.py --output output/original --export output/classified_comments.csv` | Exit 0, `status: ready`, `origin: supplied`, CSV `matched` (3,464 rows, five columns), model `real: 3464, demo: 0`, openFDA 3/3. |
+| Remaining unresolved relations | 29 comments whose post ID does not exist (`PO9xxx`); kept and in human review. |
+| Bonus A on the supplied labels | 20/20 scored; exact 10/20; topic 12, sentiment 17, flag 14; side-effect recall 3/3, 6 false alarms. Labels were not used for tuning. |
+| Web page on the original output | Loads at 1440 and 390 px with no page errors and no horizontal overflow; metrics 3,464 comments, 1,210 flagged, 1,224 open reviews. The signal radar switches to small static dots above 120 signals. |
+| Python regression suite | 115/115 passed (104 before V2.12). |
+| `check_deliveries.py examples`, `verify_submission.py --demo`, `scripts/check_scale.py`, `scripts/browser_check.py` | Exit 0 / exit 0 / 3,100 then 0 on repeat / passed at 1440, 390 and 320 px. |
+
+Not re-run in V2.12: Docker Compose with PostgreSQL (last verified in V2.11 on synthetic data). The original output, the database and `data/` are not committed; they stay local.
+
 ## V2.11 | Review against the original brief, live model/openFDA, Docker and browser (2026-12-02)
 
 Run on macOS (Apple Silicon), Python 3.11.15, Docker Desktop, Ollama 0.40.19 with local `llama3.2` (3.2B, Q4_K_M), Playwright Chromium. Commands are those in CLAUDE.md and `.github/workflows/checks.yml`.

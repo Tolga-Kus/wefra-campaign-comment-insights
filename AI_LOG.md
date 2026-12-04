@@ -121,3 +121,13 @@ Claude Code (Anthropic) reviewed the project against the original brief, ran the
 3. **A tool edit broke the test file.** A `sed` edit put a comment inside a closing parenthesis and 51 tests errored. Noticed in the full test run right after the commit; fixed and the commit amended before moving on.
 
 The new tests were written first and failed before each fix. Live results are recorded in VALIDATION.md.
+
+## V2.12 original WEFRA data (2026-12-04, Claude Code)
+
+WEFRA re-sent the case as a ZIP on 4 December 2026 with both deliveries and the labelled sample. Claude Code ran the input check, the full pipeline with a local model (Ollama `llama3.2`), live openFDA and the replay proof. Running on real data exposed mistakes that the synthetic fixtures had hidden:
+
+1. **Wrong assumption about delivery 2.** The importer, the watcher and the input check required `products.csv` in every delivery, because the AI had written that assumption into the fixtures and `data/README.md`. The real delivery 2 has no `products.csv` (no product changed), and the brief lists the four files for delivery 1 only. Noticed when `check_deliveries.py data` reported delivery 2 as `missing`. Fixed with tests; delivery 1 still requires the file.
+2. **Incomplete first fix.** After fix 1 the AI declared delivery 2 accepted, but the replay proof still indexed `products.csv` and crashed with a `KeyError` after 32 minutes of model inference. Noticed only from the traceback of the real run. Lesson: search for every place that assumes the old rule, not just the first one, and add an end-to-end test (`watch.py --once --prove-replay`) for the new shape.
+3. **Data problems the synthetic fixtures did not contain.** Unit tests were green, yet the real exports had HTML entities in 79 comments, a campaign pointing to `P1` instead of `P01` (256 comments without a product) and 147 US timestamps like `12/31/2025 02:16 PM`. Noticed by reading the data-issue counts and a few rows after the first real run, not by tests. Each got a regression test and a documented rule; the US format was only accepted after checking that 107 values prove month-first and none contradict it.
+
+Model quality is reported, not tuned to look better: on the 20 labelled comments the model found all side-effect comments but also raised false alarms (see README). The prompt was not changed after seeing the labels, so the sample still measures an unseen setup.

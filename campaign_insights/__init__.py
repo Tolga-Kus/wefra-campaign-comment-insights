@@ -2,7 +2,7 @@
 import sqlite3
 import sys
 
-__version__ = "2.11.0"
+__version__ = "2.12.0"
 MIN_PYTHON = (3, 11)
 MIN_SQLITE = (3, 35)
 
