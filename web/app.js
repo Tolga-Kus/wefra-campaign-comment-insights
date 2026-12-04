@@ -381,6 +381,8 @@ function initTour() {
   window.addEventListener("scroll", () => { if (tourIndex >= 0) tourPlace(); }, {passive:true});
 }
 
+const RADAR_DENSE = 120;
+
 function renderRadar(rows) {
   const dots = $("radar-dots");
   const sectors = $("radar-sectors");
@@ -399,14 +401,19 @@ function renderRadar(rows) {
     label.textContent = product.name;
     sectors.append(label);
   });
-  rows.filter(row => modelFlag(row) || row.needs_review).forEach(row => {
+  const signals = rows.filter(row => modelFlag(row) || row.needs_review);
+  // Real deliveries flag hundreds of comments: draw small static dots that stay out of the tab order.
+  const dense = signals.length > RADAR_DENSE;
+  signals.forEach(row => {
     const index = Math.max(0, products.findIndex(product => product.id === row.product_id));
     const jitter = idHash(row.id);
     const angle = index * slice - Math.PI / 2 + slice * (0.12 + 0.76 * jitter);
     const radius = 26 + (RADAR_RADIUS - 26) * idHash(row.id + "r");
     const closed = activeReview(row).closed;
     const dot = svgNode("circle", {cx: (Math.cos(angle) * radius).toFixed(1), cy: (Math.sin(angle) * radius).toFixed(1),
-      r: closed ? 3.2 : 4.4, class: "radar-dot " + (closed ? "done" : "open"), tabindex: 0, role: "button"});
+      r: dense ? (closed ? 1.2 : 1.6) : (closed ? 3.2 : 4.4),
+      class: "radar-dot " + (closed ? "done" : "open") + (dense ? " dense" : "")});
+    if (!dense) { dot.setAttribute("tabindex", "0"); dot.setAttribute("role", "button"); }
     dot.style.animationDelay = (jitter * 2.4).toFixed(2) + "s";
     const title = svgNode("title", {});
     title.textContent = row.id + ": " + String(row.text || "").slice(0, 80);
@@ -416,6 +423,8 @@ function renderRadar(rows) {
     dot.addEventListener("keydown", event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openCase(row.id); } });
     dots.append(dot);
   });
+  // Product names on top of the dots so they stay readable.
+  dots.append(...sectors.querySelectorAll(".radar-label"));
 }
 
 function renderOverview(pending) {

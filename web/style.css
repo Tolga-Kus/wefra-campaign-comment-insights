@@ -685,3 +685,8 @@ body.touring * { scroll-margin-top: 28px }
   .progress-go { grid-column: 1; grid-row: auto; width: 100% }
 }
 @media (prefers-reduced-motion: reduce) { .progress-bar span { transition: none } }
+
+/* Dense radar (real deliveries): small static dots, readable labels */
+.radar-dot.dense { filter: none; animation: none; opacity: .8 }
+.radar-dot.dense:hover { r: 4 }
+.radar-label { paint-order: stroke; stroke: #06101a; stroke-width: 4px; stroke-linejoin: round; pointer-events: none }
