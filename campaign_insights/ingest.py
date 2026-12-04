@@ -2,6 +2,7 @@
 from __future__ import annotations
 import csv
 import hashlib
+import html
 import io
 import json
 import re
@@ -225,6 +226,11 @@ def normalise(table: str, row: dict) -> tuple[dict, list[tuple[str,str]]]:
         for name, raw in (("created_at",raw_created),("edited_at",raw_edited)):
             if raw and not out[name]:
                 problems.append(("invalid_timestamp",f"{name}={raw!r}; stored raw input and left parsed timestamp empty"))
+        decoded = html.unescape(out["text"])
+        if decoded != out["text"]:
+            # Exports contain HTML-escaped text (&amp;, &lt;3); the raw value stays in raw_json.
+            problems.append(("html_entity_decoded","Decoded HTML entities in comment text; raw export value kept in raw_json"))
+            out["text"] = decoded
         if not out["text"]:
             problems.append(("empty_comment","Preserved empty comment for human review"))
         language = language_code(out["language"])

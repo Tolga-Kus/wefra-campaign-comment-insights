@@ -221,3 +221,22 @@ class FollowUpWithoutProductsTests(unittest.TestCase):
         self.assertEqual(result, 0)
         status = json.loads((output / "automation.json").read_text(encoding="utf-8"))
         self.assertEqual(status["counts"]["complete"], 2)
+
+
+class HtmlEntityTests(unittest.TestCase):
+    """Regression V2.12: 76 original comments carried HTML entities (&amp;, &lt;3)."""
+
+    def test_comment_text_entities_are_decoded_and_logged(self):
+        from campaign_insights.ingest import normalise
+        row, problems = normalise("comments", {"comment_id": "CM1", "post_id": "PO1",
+                                               "comment_text": "Zu fettig &amp; hilft kaum &lt;3",
+                                               "created_at": "2026-01-01 10:00:00"})
+        self.assertEqual(row["text"], "Zu fettig & hilft kaum <3")
+        self.assertIn("html_entity_decoded", [kind for kind, _ in problems])
+
+    def test_plain_text_is_untouched(self):
+        from campaign_insights.ingest import normalise
+        row, problems = normalise("comments", {"comment_id": "CM2", "post_id": "PO1",
+                                               "comment_text": "Fish & Chips <3", "created_at": ""})
+        self.assertEqual(row["text"], "Fish & Chips <3")
+        self.assertNotIn("html_entity_decoded", [kind for kind, _ in problems])
