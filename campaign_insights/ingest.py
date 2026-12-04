@@ -112,6 +112,7 @@ def delivery_number(name: str) -> int | None:
 
 
 FOLLOW_UP_OPTIONAL = ("products",)
+PLACEHOLDER_TEXTS = frozenset({"null", "n/a", "none", "nan", "undefined"})
 
 
 def required_tables(name: str) -> tuple[str, ...]:
@@ -232,6 +233,10 @@ def normalise(table: str, row: dict) -> tuple[dict, list[tuple[str,str]]]:
         for name, raw in (("created_at",raw_created),("edited_at",raw_edited)):
             if raw and not out[name]:
                 problems.append(("invalid_timestamp",f"{name}={raw!r}; stored raw input and left parsed timestamp empty"))
+        if out["text"].casefold() in PLACEHOLDER_TEXTS:
+            # Export placeholders ("NULL", "n/a") mean missing text, not a comment; raw stays in raw_json.
+            problems.append(("placeholder_text",f"Comment text {out['text']!r} is an export placeholder; treated as missing text"))
+            out["text"] = ""
         decoded = html.unescape(out["text"])
         if decoded != out["text"]:
             # Exports contain HTML-escaped text (&amp;, &lt;3); the raw value stays in raw_json.

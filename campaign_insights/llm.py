@@ -10,9 +10,9 @@ from .ingest import digest
 ROOT = Path(__file__).resolve().parents[1]
 TOPICS = {"effect","side_effect","price_availability","usage_question","other","spam"}
 SENTIMENTS = {"positive","neutral","negative"}
-SAFETY_VERSION = "2026-12-02-v5"
+SAFETY_VERSION = "2026-12-04-v6"
 RESPONSE_SCHEMA = {"type":"object","properties":{"topic":{"type":"string","enum":sorted(TOPICS)},"sentiment":{"type":"string","enum":sorted(SENTIMENTS)},"side_effect_flag":{"type":"boolean"},"reason":{"type":"string","minLength":1,"maxLength":160}},"required":["topic","sentiment","side_effect_flag","reason"],"additionalProperties":False}
-from .safety import SAFETY  # noqa: E402  (bilingual, diacritic-insensitive lexicon)
+from .safety import SAFETY, expected_mention  # noqa: E402  (bilingual, diacritic-insensitive lexicon)
 
 class ModelError(ValueError):
     pass
@@ -43,9 +43,12 @@ def validate_result(value) -> dict:
         result["side_effect_flag"],result["topic"] = True,"side_effect"
     return result
 
-def safety_backstop(result: dict, text: str) -> dict:
+def safety_backstop(result: dict, text: str, product_use: str = "") -> dict:
     result = dict(result)
     match = SAFETY.search(text)
+    if match and expected_mention(text, product_use):
+        # Only the treated symptom in a relief context, or a negated symptom ("no stomach problems").
+        match = None
     if (match or not text.strip()) and not result["side_effect_flag"]:
         result["side_effect_flag"],result["topic"] = True,"side_effect"
         result["reason"] = ("Conservative safety override: "+(f"possible symptom/concern '{match.group()}'" if match else "missing comment text")+"; human review required. LLM: "+result["reason"])[:1000]
@@ -118,4 +121,4 @@ class Classifier:
             decoded=json.loads(raw)
         except ValueError as exc:
             raise ModelError("Model did not return a JSON object") from exc
-        return safety_backstop(validate_result(decoded),text)
+        return safety_backstop(validate_result(decoded),text,self.input_data(row).get("product_use",""))

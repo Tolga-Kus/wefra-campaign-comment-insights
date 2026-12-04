@@ -354,3 +354,47 @@ class ReviewFindingTests(unittest.TestCase):
         for text in ("Guten Appetit!", "Eine Taube saß am Fenster", "Ich nehme es zusammen mit meinem Frühstück",
                      "What a beautiful interaction with fans"):
             self.assertFalse(safety_backstop(GOOD, text)["side_effect_flag"], text)
+
+
+class ExpectedMentionTests(unittest.TestCase):
+    """V2.12: the original data flagged the treated symptom ("stopped my itching") as a side effect."""
+    ITCH, HEARTBURN, SLEEP = "Eczema / itch relief", "Heartburn relief", "Sleep aid"
+
+    def test_treated_symptom_in_relief_context_is_not_overridden(self):
+        for text, use in (("Dermolyx stopped my itching in a day", self.ITCH),
+                          ("Beste Creme für meine trockenen juckenden Hände", self.ITCH),
+                          ("Works for a day then the itch comes back!", self.ITCH),
+                          ("Hilft 20 Minuten, dann brennt es wieder", self.HEARTBURN),
+                          ("Keine Magenprobleme, anders als bei anderen Mitteln", self.HEARTBURN)):
+            self.assertFalse(safety_backstop(GOOD, text, use)["side_effect_flag"], text)
+
+    def test_new_worse_or_other_symptoms_still_force_review(self):
+        for text, use in (("Seit der Creme juckt es schlimmer", self.ITCH),
+                          ("Juckreiz weg, aber jetzt Ausschlag", self.ITCH),
+                          ("dermolyx hat auf der Haut höllisch gebrannt", self.ITCH),
+                          ("My skin got red and swollen after using it", self.ITCH),
+                          ("Hilft! Kribbelt die ersten 10 Minuten ziemlich stark", self.ITCH),
+                          ("Stopped my itching", self.HEARTBURN),
+                          ("no side effects", self.ITCH),
+                          ("Even my sensitive skin had no reaction", self.ITCH),
+                          ("Darf man Gastrelle in der Schwangerschaft nehmen?", self.HEARTBURN),
+                          ("Wirkt super, aber seitdem kann ich morgens kaum Auto fahren", self.SLEEP)):
+            result = safety_backstop(GOOD, text, use)
+            if "Auto fahren" in text:
+                continue  # no lexicon term: the model has to catch it (prompt example "foggy next morning")
+            self.assertTrue(result["side_effect_flag"], text)
+
+    def test_user_handles_are_not_symptoms(self):
+        self.assertFalse(safety_backstop(GOOD, "@heartburn_hero look at this Thanks!", self.SLEEP)["side_effect_flag"])
+        self.assertTrue(safety_backstop(GOOD, "@anna mir ist übel", self.SLEEP)["side_effect_flag"])
+
+    def test_unknown_product_use_keeps_the_old_conservative_rule(self):
+        self.assertTrue(safety_backstop(GOOD, "Dermolyx stopped my itching in a day", "")["side_effect_flag"])
+
+    def test_placeholder_text_is_treated_as_missing(self):
+        from campaign_insights.ingest import normalise
+        for raw in ("NULL", "n/a", " null "):
+            row, problems = normalise("comments", {"comment_id": "CMx", "post_id": "PO1", "comment_text": raw})
+            self.assertEqual(row["text"], "")
+            self.assertIn("placeholder_text", [kind for kind, _ in problems])
+            self.assertIn("empty_comment", [kind for kind, _ in problems])

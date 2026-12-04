@@ -12,6 +12,10 @@ Safety has priority over every other topic. If any part may describe a new sympt
 
 Missing/unreadable text: topic=side_effect, side_effect_flag=true, reason="Missing text; human review required."
 
-Without a possible safety issue: effect for benefit or lack of benefit; price_availability for price/stock; usage_question for how to use; spam for irrelevant promotion; other otherwise. Set side_effect_flag=false. An improved pre-existing indication is not automatically an adverse reaction; flag ambiguous cases.
+product_use says what the product is FOR. That symptom is expected in comments and is NOT a side effect when the commenter had it before, says it got better or went away, or says it continues or comes back because the product did not work. Examples, all side_effect_flag=false: an itch cream that "stopped my itching" or is the "best cream for my dry itchy hands"; a heartburn tablet that "helps for 20 minutes, then the burning is back"; a sleep aid that left someone "still awake at 3am"; "no stomach problems".
+
+It IS a possible side effect (side_effect_flag=true) when a symptom is new, different from what the product is for, or the commenter links it to using the product: "the cream burned on my skin", "red and swollen after using it", "tingles strongly for 10 minutes", "dry mouth and dizzy", "foggy next morning", "bloated all day", "felt sick afterwards", changed lab values. Also flag questions about pregnancy, breastfeeding, alcohol or other medicines (topic usage_question): drug safety teams review those exposures.
+
+Without a possible safety issue: effect for benefit or lack of benefit ("doesn't work", "too greasy", "the old one works better"); price_availability for price/stock; usage_question for how to use; spam for irrelevant promotion; other otherwise. Set side_effect_flag=false. Price complaints and "doesn't work" are never side effects on their own.
 
 This is preliminary screening. Do not claim zero missed cases or a confirmed medical diagnosis.

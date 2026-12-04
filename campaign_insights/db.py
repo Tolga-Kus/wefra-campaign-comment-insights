@@ -171,7 +171,9 @@ def comment_rows(conn: sqlite3.Connection) -> list[dict]:
     return [dict(row) for row in conn.execute("""
       SELECT c.*, p.id AS linked_post_id, p.text AS post_text,
              ca.id AS campaign_id, ca.name AS campaign_name,
-             pr.id AS product_id, pr.name AS product_name, pr.active_ingredient
+             pr.id AS product_id, pr.name AS product_name, pr.active_ingredient,
+             COALESCE(json_extract(pr.raw_json, '$.category'), json_extract(pr.raw_json, '$.indication'),
+                      json_extract(pr.raw_json, '$.product_category'), '') AS product_use
       FROM comments c
       LEFT JOIN posts p ON p.id = c.post_id
       LEFT JOIN campaigns ca ON ca.id = p.campaign_id
@@ -187,4 +189,7 @@ def classification_input(row: dict) -> dict:
         "language": row.get("language", ""),
         "product": row.get("product_name") or "Unknown (unresolved source relation)",
         "active_ingredient": row.get("active_ingredient") or "Unknown",
+        # What the product is for (products.csv "category"): lets the model tell the treated
+        # symptom ("stopped my itching") from a new one. Part of the cache key on purpose.
+        "product_use": row.get("product_use") or "Unknown",
     }

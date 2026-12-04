@@ -20,7 +20,7 @@ _TERMS: dict[str, tuple[str, ...]] = {
                  r"vertrag\w* .{0,30}nicht", r"nicht (gut |mehr )?vertrag", r"could(n'?t| not) tolerate", r"didn'?t agree", r"did not agree"),
     "skin": (r"ausschlag", r"rash", r"juck", r"itch", r"\brot(e|en|er|es)?\b", r"gerotet", r"rotung",
              r"redness", r"hives", r"quaddel", r"nessel", r"urti[ck]ari", r"reizung", r"irritat",
-             r"blaschen", r"blister", r"\bsting", r"brenn", r"burn", r"pustel", r"pickel", r"\bakne",
+             r"blaschen", r"blister", r"\bsting", r"brenn", r"brann", r"burn", r"pustel", r"pickel", r"\bakne",
              r"\bacne", r"\bpeel", r"schupp", r"haarausfall", r"hair loss", r"schwell", r"swell", r"swoll",
              r"geschwoll"),
     "digestive": (r"ubel", r"uebel", r"nause", r"erbrech", r"ubergeb", r"uebergeb", r"kotz", r"\bpuk",
@@ -109,3 +109,55 @@ class SafetyLexicon:
 
 
 SAFETY = SafetyLexicon()
+
+
+# --- Expected mentions (V2.12) ------------------------------------------------------------
+# The original data showed many keyword hits that are not side effects: the symptom a product
+# treats ("Dermolyx stopped my itching", "heartburn is back after 20 minutes") and negated
+# symptoms ("no stomach problems"). Negated explicit terms ("no side effects") stay flagged. The backstop
+# skips such a comment only if EVERY keyword hit is explained this way and nothing points to
+# a new or worsened symptom; any other hit still forces human review.
+INDICATIONS: tuple[tuple[re.Pattern, re.Pattern], ...] = (
+    (re.compile(r"sleep|schlaf|insomn"), re.compile(r"schlaf|sleep|insomn|\bwach\b|awake")),
+    (re.compile(r"heartburn|sodbrenn|reflux"), re.compile(r"sodbrenn|heartburn|reflux|saure|\bacid|\bburning is back|brennt es wieder")),
+    (re.compile(r"itch|eczema|ekzem|juck"), re.compile(r"juck|itch|ekzem|eczema|kratz|scratch")),
+)
+RELIEF = re.compile(r"hilft|geholfen|\bhelp|\bworks?\b|wirkt|gestoppt|stopped|\bweg\b|\bgone\b|nicht mehr|no more|"
+                    r"no longer|besser|better|relief|linder|beruhig|endlich|finally|beste creme|best cream|"
+                    r"fur meine|for my|gegen|against|wieder|comes back|is back|ohne mich zu kratzen|without scratching")
+WORSE = re.compile(r"schlimmer|worse|verschlimm|starker|stronger|\bneu|\bnew\b|caused|verursach|"
+                   r"seit(dem)? (ich )?(die |der |das )?(creme|tablette|einnahme|anwendung)|since (i )?(started|using|taking)|"
+                   r"after (using|taking|applying)|nach (der|dem) (anwendung|einnahme|auftragen)|von der creme|from the cream")
+NEGATION = re.compile(r"(\bkein\w*|\bno\b|\bnot\b|\bnicht\b|\bohne\b|\bwithout\b|\bnever\b|\bnie\b)[^.!?]{0,25}$")
+
+
+EXPLICIT = re.compile("|".join(_TERMS["explicit"]))
+
+
+def keyword_hits(text: str) -> list[SafetyMatch]:
+    text = unicodedata.normalize("NFC", text or "")
+    return [SafetyMatch(text, m.start(), m.end()) for m in PATTERN.finditer(fold(text))]
+
+
+def expected_mention(text: str, product_use: str = "") -> bool:
+    """True if every keyword hit is a negated symptom or the product's own indication in a relief context."""
+    hits = keyword_hits(text)
+    if not hits:
+        return False
+    folded = fold(unicodedata.normalize("NFC", text))
+    if WORSE.search(folded):
+        return False
+    use = fold(product_use or "")
+    indication = next((terms for trigger, terms in INDICATIONS if trigger.search(use)), None)
+    relief = bool(RELIEF.search(folded))
+    for hit in hits:
+        window = folded[max(0, hit.begin - 15):hit.finish + 15]
+        # A negated explicit term ("no side effects", "no reaction") still goes to review.
+        explicit = bool(EXPLICIT.match(folded, hit.begin))
+        negated = not explicit and bool(NEGATION.search(folded[:hit.begin]))
+        own_indication = indication is not None and relief and bool(indication.search(window))
+        handle = bool(re.search(r"@\w*$", folded[:hit.finish]))  # "@heartburn_hero" is a user name
+        if not (negated or own_indication or handle):
+            return False
+    return True
+
