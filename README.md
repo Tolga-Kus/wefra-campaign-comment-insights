@@ -4,6 +4,8 @@ A Python pipeline and review workspace for the WEFRA LIFE Junior Software Develo
 
 **Input status (4 December 2026):** WEFRA re-sent the case as a ZIP on 4 December 2026. It contains the brief, `data/delivery_1/` (products, campaigns, posts, comments), `data/delivery_2/` (campaigns, posts, comments; no `products.csv` because no product changed) and `labelled_sample.csv`. Both deliveries were processed with a real local model (Ollama `llama3.2`), live openFDA and the replay proof; results are in [Results on the original WEFRA data](#results-on-the-original-wefra-data). The synthetic fixtures under `examples/` remain for tests and the demo and are never presented as employer results.
 
+**See the results without installing anything:** open [`output/report.html`](output/report.html) in a browser (double-click). It contains the analysis of the original WEFRA deliveries: 3,464 comments, 1,210 possible side effects, the human review list, sentiment per campaign and openFDA per product. The required export is [`output/classified_comments.csv`](output/classified_comments.csv).
+
 ## In two minutes
 
 **Run it:** `python3 start_demo.py` (Python 3.11+; macOS ships 3.9, so use `python3.12` there; no packages, no API key). Add `--fda live` for real openFDA counts. Real model: `python3 main.py data/delivery_1 --provider ollama --model llama3.2`.

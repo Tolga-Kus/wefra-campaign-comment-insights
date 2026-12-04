@@ -9,8 +9,18 @@ __pycache__/
 backups/
 output/*
 !output/.gitkeep
+# Final results on the original WEFRA data (required by the brief)
+!output/classified_comments.csv
+!output/report.html
+!output/campaign_metrics.csv
+!output/evaluation.json
+!output/run_summary.json
 data/*
 !data/README.md
+# Original WEFRA input as supplied with the case (fictional data)
+!data/delivery_1/
+!data/delivery_2/
+!data/labelled_sample.csv
 .pytest_cache/
 .DS_Store
 *.bundle

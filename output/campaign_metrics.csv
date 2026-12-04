@@ -1,0 +1,12 @@
+campaign_id,campaign_name,product_id,product_name,comments,positive,neutral,negative,awaiting_analysis,flagged,open_reviews,data_origin
+C04,Holiday Feasts,P02,Gastrelle,409,189,68,152,0,122,122,supplied
+C08,Grill Season,P02,Gastrelle,478,213,75,190,0,146,146,supplied
+C02,Calmeryn Night Winter,P01,Calmeryn Night,307,131,49,127,0,92,92,supplied
+C05,Dermolyx Launch,P03,Dermolyx,526,260,90,176,0,224,224,supplied
+C07,Exam Season Sleep,P01,Calmeryn Night,256,118,41,97,0,73,73,supplied
+C09,Parents & Skin,P03,Dermolyx,384,174,75,135,0,139,139,supplied
+C01,Sleep Better Autumn 2025,P01,Calmeryn Night,426,208,74,144,0,141,141,supplied
+C03,Gastrelle Launch,P02,Gastrelle,352,147,48,157,0,129,129,supplied
+,,,,29,11,6,12,0,15,29,supplied
+C06,Itch-Free Summer,P03,Dermolyx,245,110,42,93,0,108,108,supplied
+C10,Dermolyx Autumn Care,P03,Dermolyx,52,27,6,19,0,21,21,supplied

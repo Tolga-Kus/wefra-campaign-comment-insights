@@ -17,7 +17,7 @@ WEFRA re-sent the case as a ZIP on 4 December 2026 (brief, `data/delivery_1`, `d
 | Python regression suite | 115/115 passed (104 before V2.12). |
 | `check_deliveries.py examples`, `verify_submission.py --demo`, `scripts/check_scale.py`, `scripts/browser_check.py` | Exit 0 / exit 0 / 3,100 then 0 on repeat / passed at 1440, 390 and 320 px. |
 
-Not re-run in V2.12: Docker Compose with PostgreSQL (last verified in V2.11 on synthetic data). The original output, the database and `data/` are not committed; they stay local.
+Not re-run in V2.12: Docker Compose with PostgreSQL (last verified in V2.11 on synthetic data). The supplied input (`data/`) and the final results (`output/classified_comments.csv`, `output/report.html`, `output/campaign_metrics.csv`, `output/evaluation.json`, `output/run_summary.json`) are committed; the SQLite database and backups are not.
 
 ## V2.11 | Review against the original brief, live model/openFDA, Docker and browser (2026-12-02)
 
