@@ -664,3 +664,24 @@ body.touring { overflow-anchor: none }
   .tour-card h2 { font-size: 1.3rem }
 }
 body.touring * { scroll-margin-top: 28px }
+
+/* Prüfliste: progress strip and urgency marker */
+.review-progress { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 10px 18px; align-items: center;
+  margin: 4px 0 16px; padding: 16px 18px; border: 1px solid rgba(54,242,179,.25); border-radius: 14px;
+  background: linear-gradient(120deg, rgba(54,242,179,.08), rgba(255,181,71,.05)) }
+.progress-copy { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline }
+.progress-copy strong { font-size: 1.35rem; color: var(--ink) }
+.progress-copy span, .progress-text { color: var(--sub); font-size: .86rem; margin: 0 }
+.progress-bar { grid-column: 1; height: 10px; border-radius: 99px; background: rgba(255,255,255,.08); overflow: hidden }
+.progress-bar span { display: block; height: 100%; width: 100%; transform-origin: left; transform: scaleX(var(--share,0));
+  background: linear-gradient(90deg, var(--accent), #7af7d0); transition: transform .6s cubic-bezier(.16,1,.3,1) }
+.progress-go { grid-column: 2; grid-row: 1 / span 2 }
+.review-progress .progress-text { grid-column: 1 / -1 }
+.case-row.is-flag { box-shadow: inset 4px 0 0 var(--bad); padding-left: 14px }
+.suggestion-hint { display: inline-block; margin-top: 6px; padding: 4px 8px; border-radius: 8px; font-size: .78rem; line-height: 1.3;
+  background: rgba(54,242,179,.12); color: var(--accent) }
+@media (max-width: 700px) {
+  .review-progress { grid-template-columns: minmax(0,1fr) }
+  .progress-go { grid-column: 1; grid-row: auto; width: 100% }
+}
+@media (prefers-reduced-motion: reduce) { .progress-bar span { transition: none } }

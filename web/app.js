@@ -566,6 +566,35 @@ function renderProducts(rows) {
   if (!target.children.length) target.append(element("p","Keine Produkte in dieser Auswahl.","empty"));
 }
 
+function renderReviewProgress(rows, pending) {
+  const target = $("review-progress");
+  const total = reviewSelection(rows,"all").length;
+  const done = total - pending.length;
+  target.replaceChildren();
+  if (!total) {
+    target.append(element("p","Keine Prüffälle in dieser Auswahl. Hier gibt es nichts zu tun.","progress-text"));
+    return;
+  }
+  const share = done / total;
+  const text = element("div",null,"progress-copy");
+  text.append(element("strong",pending.length ? "Noch "+fmt.format(pending.length)+" offen" : "Alles erledigt ✓"),
+    element("span",fmt.format(done)+" von "+fmt.format(total)+" Fällen entschieden"));
+  const bar = element("div",null,"progress-bar");
+  bar.setAttribute("role","progressbar");
+  bar.setAttribute("aria-label","Prüffortschritt");
+  bar.setAttribute("aria-valuemin","0");
+  bar.setAttribute("aria-valuemax",String(total));
+  bar.setAttribute("aria-valuenow",String(done));
+  bar.style.setProperty("--share",String(share));
+  bar.append(element("span"));
+  target.append(text,bar);
+  if (pending.length) {
+    const next = pending[0];
+    const go = button("Nächsten offenen Fall prüfen →",()=>openCase(next.id),"button primary progress-go");
+    target.append(go,element("p","Wichtigste zuerst: mögliche Nebenwirkungen stehen oben.","progress-text"));
+  }
+}
+
 function renderTable(target, rows, page, review) {
   target.replaceChildren();
   if (!rows.length) {
@@ -577,6 +606,7 @@ function renderTable(target, rows, page, review) {
   target.append(headers);
   for (const row of rows.slice(page * pageSize, (page + 1) * pageSize)) {
     const entry = element("article",null,"case-row");
+    if (review && !activeReview(row).closed && row.side_effect_flag) entry.classList.add("is-flag");
     const first = element("div");
     const decision = activeReview(row);
     const analysed = row.status === "ok" || row.status === "demo";
@@ -1028,6 +1058,7 @@ function render() {
   countedOnce = true;
   renderOverview(pending);
   renderTable($("review-rows"),queue,reviewPage,true);
+  renderReviewProgress(rows,pending);
   renderTable($("all-rows"),rows,allPage,false);
   paging($("review-pager"),queue.length,reviewPage,p => {reviewPage=p;render()});
   paging($("all-pager"),rows.length,allPage,p => {allPage=p;render()});

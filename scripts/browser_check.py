@@ -92,6 +92,11 @@ def check_code(page):
 def check_review(page):
     """Save a version-bound decision, reload and find it in the CSV export."""
     page.locator('#screen-nav a[href="#review"]').click()
+    expect(page.locator("#review-progress")).to_contain_text("Fällen entschieden")
+    expect(page.locator("#review-progress [role=progressbar]")).to_be_visible()
+    page.get_by_role("button",name="Nächsten offenen Fall prüfen").click()
+    expect(page.get_by_role("dialog")).to_be_visible()
+    page.keyboard.press("Escape")
     page.select_option("#review-filter","all")
     page.select_option("#review-reason","flag")
     page.get_by_role("button",name="Fall prüfen c001").click()
