@@ -152,3 +152,59 @@ class ArchiveIntakeTests(unittest.TestCase):
         self.assertEqual(state.state["counts"]["complete"], 2)
         with closing(connect(self.db)) as conn:
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM delivery_receipts").fetchone()[0], 2)
+
+
+class FollowUpWithoutProductsTests(unittest.TestCase):
+    """Regression V2.12: the original delivery_2 ships no products.csv (no new products)."""
+
+    def setUp(self):
+        self.temp = TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        for name in ("delivery_1", "delivery_2"):
+            shutil.copytree(EXAMPLES / name, self.root / name)
+        (self.root / "delivery_2" / "products.csv").unlink()
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_checker_accepts_follow_up_without_products(self):
+        report = check_deliveries(self.root)
+        second = next(item for item in report["deliveries"] if item["folder"] == "delivery_2")
+        self.assertEqual(second["missing_files"], [])
+        self.assertEqual(second["status"], "valid")
+
+    def test_first_delivery_still_requires_products(self):
+        (self.root / "delivery_1" / "products.csv").unlink()
+        report = check_deliveries(self.root)
+        first = next(item for item in report["deliveries"] if item["folder"] == "delivery_1")
+        self.assertEqual(first["status"], "missing")
+        self.assertEqual(first["missing_files"], ["products.csv"])
+
+    def test_resolved_follow_up_reports_nothing_missing(self):
+        from campaign_insights.intake import resolve_delivery, ArchiveInbox
+        self.assertEqual(resolve_delivery(self.root / "delivery_2", ArchiveInbox()).missing, [])
+        (self.root / "delivery_1" / "products.csv").unlink()
+        self.assertEqual(resolve_delivery(self.root / "delivery_1", ArchiveInbox()).missing, ["products.csv"])
+
+    def test_pipeline_keeps_products_from_first_delivery(self):
+        from campaign_insights.pipeline import run
+        db = self.root / "out" / "insights.sqlite"
+        classifier = Classifier("demo", "rules-v1")
+        run(self.root / "delivery_1", db, self.root / "out", classifier, "offline")
+        with closing(connect(db)) as conn:
+            before = conn.execute("SELECT id, name, active_ingredient FROM products ORDER BY id").fetchall()
+        run(self.root / "delivery_2", db, self.root / "out", classifier, "offline")
+        with closing(connect(db)) as conn:
+            after = conn.execute("SELECT id, name, active_ingredient FROM products ORDER BY id").fetchall()
+            orphans = conn.execute("SELECT COUNT(*) FROM campaigns WHERE product_id IS NULL "
+                                   "AND source_product_id<>''").fetchone()[0]
+        self.assertEqual([tuple(r) for r in before], [tuple(r) for r in after])
+        self.assertEqual(orphans, 0)
+
+    def test_follow_up_without_products_into_empty_database_is_rejected(self):
+        from campaign_insights.ingest import ingest, DataError
+        with closing(connect(self.root / "empty.sqlite")) as conn:
+            run_id = conn.execute("INSERT INTO runs (started_at, delivery, provider, model, status) "
+                                  "VALUES ('now','delivery_2','none','none','test') RETURNING id").fetchone()[0]
+            with self.assertRaises(DataError):
+                ingest(conn, self.root / "delivery_2", run_id)

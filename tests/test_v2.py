@@ -51,7 +51,8 @@ class DeliveryCheckTests(unittest.TestCase):
         self.assertFalse(result["input_ready"])
         self.assertEqual(first["status"], "invalid")
         self.assertIn("Malformed CSV in comments.csv", first["error"])
-        self.assertEqual(second["missing_files"], ["products.csv", "campaigns.csv", "posts.csv", "comments.csv"])
+        # products.csv is optional from delivery_2 on (original WEFRA delivery_2 has none).
+        self.assertEqual(second["missing_files"], ["campaigns.csv", "posts.csv", "comments.csv"])
 
     def test_invalid_bonus_sample_does_not_fail_required_input_check(self):
         with tempfile.TemporaryDirectory() as tmp:

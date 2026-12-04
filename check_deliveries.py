@@ -8,14 +8,15 @@ from tempfile import TemporaryDirectory
 
 from campaign_insights.db import connect
 from campaign_insights.fda import now
-from campaign_insights.ingest import TABLES, DataError, ingest
+from campaign_insights.ingest import DataError, ingest, required_tables
 from campaign_insights.intake import ArchiveInputError, LABELS, inspect_archives, reference_input, resolve_delivery
 from evaluate import read_labels
 
 
 def check_delivery(conn, folder, previous_status):
     """Use the production importer in memory and return aggregate findings."""
-    missing = [f"{table}.csv" for table in TABLES if not (folder / f"{table}.csv").is_file()]
+    missing = [f"{table}.csv" for table in required_tables(folder.name)
+               if not (folder / f"{table}.csv").is_file()]
     result = {"folder": folder.name, "missing_files": missing,
               "previous_delivery_status": previous_status}
     if missing:

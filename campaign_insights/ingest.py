@@ -104,6 +104,20 @@ def delivery_number(name: str) -> int | None:
     return int(match[1]) if match else None
 
 
+FOLLOW_UP_OPTIONAL = ("products",)
+
+
+def required_tables(name: str) -> tuple[str, ...]:
+    """Follow-up deliveries (delivery_2+) may omit products.csv when no product changed.
+
+    The original WEFRA delivery_2 ships campaigns, posts and comments only; the
+    briefing lists products.csv for delivery_1 alone. Everything else stays required.
+    """
+    number = delivery_number(name)
+    optional = FOLLOW_UP_OPTIONAL if number is not None and number > 1 else ()
+    return tuple(table for table in TABLES if table not in optional)
+
+
 def previous_import_order(conn, run_id):
     """Protect legacy records whose last individual delivery was never stored."""
     deliveries = conn.execute("""SELECT r.delivery FROM runs r WHERE r.id < ?
@@ -248,13 +262,22 @@ def ingest(conn, folder: str | Path, run_id: int) -> dict:
     folder = Path(folder)
     # Validate all four files and headers before the first database mutation.
     loaded, file_hashes = {}, {}
+    required_now = required_tables(folder.name)
     for table in TABLES:
         filename = f"{table}.csv"
+        if table not in required_now and not (folder / filename).is_file():
+            if conn.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone() is None:
+                raise DataError(f"Missing required input file: {folder / filename} "
+                                f"(no {table} imported yet from an earlier delivery)")
+            loaded[table] = ((), [])
+            continue
         content = required_bytes(folder / filename)
         loaded[table] = parse_csv(content, filename)
         file_hashes[filename] = hashlib.sha256(content).hexdigest()
     deliveries = {t:loaded[t][1] for t in TABLES}
     for table, rows in deliveries.items():
+        if f"{table}.csv" not in file_hashes:
+            continue
         headers = set(loaded[table][0])
         if not headers.intersection(ALIASES[table]["id"]):
             raise DataError(f"{table}.csv has no recognised ID column")

@@ -7,7 +7,7 @@ import stat
 from zipfile import BadZipFile, ZipFile
 from zlib import error as ZipDecodeError
 
-from .ingest import TABLES, DataError, NUMBERED_DELIVERY
+from .ingest import TABLES, DataError, NUMBERED_DELIVERY, required_tables
 
 CSV_FILES = tuple(f"{name}.csv" for name in TABLES)
 LABELS = "labelled_sample.csv"
@@ -31,10 +31,12 @@ class DeliveryInput:
     files: dict[str, bytes]
     source: str
     archived: bool = False
+    delivery: str = ""
 
     @property
     def missing(self):
-        return [name for name in CSV_FILES if name not in self.files]
+        needed = required_tables(self.delivery or self.source)
+        return [f"{table}.csv" for table in needed if f"{table}.csv" not in self.files]
 
 
 def archive_member(name, default_delivery):
@@ -156,13 +158,13 @@ def resolve_delivery(folder, archives):
     if not direct:
         if packed:
             name, files = compatible_copy(packed, folder.name)
-            return DeliveryInput(files, name, archived=True)
-        return DeliveryInput({}, folder.name)
+            return DeliveryInput(files, name, archived=True, delivery=folder.name)
+        return DeliveryInput({}, folder.name, delivery=folder.name)
     paths = [folder / name for name in (*CSV_FILES, ".synthetic")]
     files = {path.name: path.read_bytes() for path in paths if path.is_file() and not path.is_symlink()}
     if packed:
         compatible_copy([(folder.name, files), *packed], folder.name)
-    return DeliveryInput(files, folder.name)
+    return DeliveryInput(files, folder.name, delivery=folder.name)
 
 
 def reference_input(inbox, archives):
