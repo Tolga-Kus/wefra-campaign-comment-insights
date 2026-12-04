@@ -5,42 +5,42 @@
   "labelled": 20,
   "evaluated_run_id": 3,
   "evaluated_run_status": "complete",
-  "evaluated_at": "2026-12-04T15:43:33.966710+00:00",
+  "evaluated_at": "2026-12-04T19:57:37.448520+00:00",
   "coverage": 1.0,
   "scored": 20,
-  "exact_match": 10,
-  "exact_agreement": 0.5,
+  "exact_match": 16,
+  "exact_agreement": 0.8,
   "safety_true_positives": 3,
   "safety_false_negatives": 0,
-  "safety_false_positives": 6,
-  "safety_true_negatives": 11,
+  "safety_false_positives": 1,
+  "safety_true_negatives": 16,
   "unscored_positive_references": 0,
   "safety_recall": 1.0,
-  "safety_precision": 0.3333333333333333,
+  "safety_precision": 0.75,
   "field_matches": {
-    "topic": 12,
+    "topic": 19,
     "sentiment": 17,
-    "side_effect_flag": 14
+    "side_effect_flag": 19
   },
   "language_breakdown": {
     "unknown": {
       "scored": 20,
-      "exact": 10,
+      "exact": 16,
       "missed_safety": 0
     }
   },
   "topic_breakdown": {
     "effect": {
       "scored": 6,
-      "topic_correct": 1
+      "topic_correct": 6
     },
     "price_availability": {
       "scored": 3,
-      "topic_correct": 2
+      "topic_correct": 3
     },
     "usage_question": {
       "scored": 3,
-      "topic_correct": 1
+      "topic_correct": 2
     },
     "spam": {
       "scored": 2,
@@ -58,46 +58,32 @@
   "skipped": [],
   "disagreements": [
     {
-      "comment_id": "CM000217",
+      "comment_id": "CM001039",
       "expected": {
-        "topic": "spam",
-        "sentiment": "neutral",
-        "side_effect_flag": false
-      },
-      "predicted": {
-        "topic": "spam",
-        "sentiment": "negative",
-        "side_effect_flag": false
-      },
-      "reason": "irrelevant promotion"
-    },
-    {
-      "comment_id": "CM000231",
-      "expected": {
-        "topic": "effect",
+        "topic": "other",
         "sentiment": "positive",
-        "side_effect_flag": false
-      },
-      "predicted": {
-        "topic": "side_effect",
-        "sentiment": "positive",
-        "side_effect_flag": true
-      },
-      "reason": "juckenden"
-    },
-    {
-      "comment_id": "CM001235",
-      "expected": {
-        "topic": "effect",
-        "sentiment": "negative",
         "side_effect_flag": false
       },
       "predicted": {
         "topic": "other",
-        "sentiment": "negative",
+        "sentiment": "neutral",
         "side_effect_flag": false
       },
-      "reason": "Zu fettig & hilft kaum"
+      "reason": "Positive comment about a video."
+    },
+    {
+      "comment_id": "CM001577",
+      "expected": {
+        "topic": "other",
+        "sentiment": "positive",
+        "side_effect_flag": false
+      },
+      "predicted": {
+        "topic": "other",
+        "sentiment": "neutral",
+        "side_effect_flag": false
+      },
+      "reason": "Discussion about advertisement, not related to product use."
     },
     {
       "comment_id": "CM001828",
@@ -108,44 +94,16 @@
       },
       "predicted": {
         "topic": "side_effect",
-        "sentiment": "negative",
+        "sentiment": "neutral",
         "side_effect_flag": true
       },
-      "reason": "Darf man Gastrelle in der Schwangerschaft nehmen?"
+      "reason": "pregnancy concern"
     },
     {
-      "comment_id": "CM001868",
+      "comment_id": "CM002653",
       "expected": {
-        "topic": "effect",
-        "sentiment": "negative",
-        "side_effect_flag": false
-      },
-      "predicted": {
-        "topic": "side_effect",
-        "sentiment": "negative",
-        "side_effect_flag": true
-      },
-      "reason": "an meinen Ellbogen nichts veröndert!"
-    },
-    {
-      "comment_id": "CM002180",
-      "expected": {
-        "topic": "spam",
-        "sentiment": "neutral",
-        "side_effect_flag": false
-      },
-      "predicted": {
-        "topic": "spam",
-        "sentiment": "negative",
-        "side_effect_flag": false
-      },
-      "reason": "irrelevant promotion"
-    },
-    {
-      "comment_id": "CM002208",
-      "expected": {
-        "topic": "usage_question",
-        "sentiment": "neutral",
+        "topic": "other",
+        "sentiment": "positive",
         "side_effect_flag": false
       },
       "predicted": {
@@ -153,49 +111,7 @@
         "sentiment": "neutral",
         "side_effect_flag": false
       },
-      "reason": "ok"
-    },
-    {
-      "comment_id": "CM002268",
-      "expected": {
-        "topic": "price_availability",
-        "sentiment": "negative",
-        "side_effect_flag": false
-      },
-      "predicted": {
-        "topic": "side_effect",
-        "sentiment": "negative",
-        "side_effect_flag": true
-      },
-      "reason": "preis schon wieder gestiegen, nicht ok..."
-    },
-    {
-      "comment_id": "CM002441",
-      "expected": {
-        "topic": "effect",
-        "sentiment": "negative",
-        "side_effect_flag": false
-      },
-      "predicted": {
-        "topic": "side_effect",
-        "sentiment": "negative",
-        "side_effect_flag": true
-      },
-      "reason": "doesn't work"
-    },
-    {
-      "comment_id": "CM002712",
-      "expected": {
-        "topic": "effect",
-        "sentiment": "positive",
-        "side_effect_flag": false
-      },
-      "predicted": {
-        "topic": "side_effect",
-        "sentiment": "positive",
-        "side_effect_flag": true
-      },
-      "reason": "Conservative safety override: possible symptom/concern 'itch'; human review required. LLM: Wow."
+      "reason": "question about advertising"
     }
   ],
   "note": "An evaluation depends on coverage and reference data. Synthetic development labels cannot establish clinical safety.",

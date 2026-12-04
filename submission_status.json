@@ -1,10 +1,10 @@
 {
   "implementation": "implemented_and_verified_with_original_wefra_data_and_synthetic_fixtures",
   "original_employer_data": "received_2026-12-04_zip_from_wefra_delivery_2_without_products_csv",
-  "original_data_validation": "passed_verify_submission_ready_exit_0_llama3.2_live_openfda_replay_0_calls",
+  "original_data_validation": "passed_verify_submission_ready_exit_0_qwen2.5:7b_live_openfda_replay_0_calls",
   "github_repository": "prepared_locally_not_published_awaiting_approval",
   "email_submission": "not_sent",
-  "unit_tests": 115,
+  "unit_tests": 120,
   "synthetic_scale_comments": 3100,
   "version": "2.12.0",
   "zip_intake": "verified_with_both_deliveries_labels_conflicts_and_restart",
@@ -41,5 +41,6 @@
   "docker_checks_v2_11": "passed_compose_smoke_demo_verify_postgres_16_recovery",
   "live_model_v2_11": "llama3.2_ollama_synthetic_labels_recall_10_of_10_exact_15_of_19",
   "live_openfda_v2_11": "passed_three_ingredients_german_spelling_fallback",
-  "adversarial_probe_v2_11": "0_of_10_expected_flags_missed_2_saved_by_backstop"
+  "adversarial_probe_v2_11": "0_of_10_expected_flags_missed_2_saved_by_backstop",
+  "original_model": "qwen2.5:7b"
 }

@@ -11,7 +11,7 @@
     "input_sha256": "84b99468c9043f3b6529a089f9128499aa7c857de2a1a643966d0d10297911c4",
     "unresolved_comments": 29
   },
-  "model_config_sha256": "344f7790c2ddaaa4b64a498a25a3d0164acf9af318696a325e4a2bb10bfe8625",
+  "model_config_sha256": "721d0fab211a9a7b818d0d4044171c490b1fbbb2d2d1ee2e79532761a921e6d8",
   "processing_epoch": 1,
   "classification": {
     "attempted": 0,
@@ -30,5 +30,5 @@
     "missing_ingredients": 0,
     "mode": "live"
   },
-  "classified_csv_sha256": "7888eacd8f542f11a440e0c8d91c85980bb57329c745b4a97aab535dad3dfd3d"
+  "classified_csv_sha256": "03db62aaddb54645a49a9d3bfa4ce55f680e56483329ed1d1d0f107b2d21c9a6"
 }

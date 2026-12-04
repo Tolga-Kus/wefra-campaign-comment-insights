@@ -2,13 +2,13 @@
 
 A Python pipeline and review workspace for the WEFRA LIFE Junior Software Developer case study. It imports social-media CSV deliveries into SQLite, enriches ingredients with openFDA reaction counts, screens comments with an LLM, and preserves all potentially relevant comments for human review.
 
-**Input status (4 December 2026):** WEFRA re-sent the case as a ZIP on 4 December 2026. It contains the brief, `data/delivery_1/` (products, campaigns, posts, comments), `data/delivery_2/` (campaigns, posts, comments; no `products.csv` because no product changed) and `labelled_sample.csv`. Both deliveries were processed with a real local model (Ollama `llama3.2`), live openFDA and the replay proof; results are in [Results on the original WEFRA data](#results-on-the-original-wefra-data). The synthetic fixtures under `examples/` remain for tests and the demo and are never presented as employer results.
+**Input status (4 December 2026):** WEFRA re-sent the case as a ZIP on 4 December 2026. It contains the brief, `data/delivery_1/` (products, campaigns, posts, comments), `data/delivery_2/` (campaigns, posts, comments; no `products.csv` because no product changed) and `labelled_sample.csv`. Both deliveries were processed with a real local model (Ollama `qwen2.5:7b`), live openFDA and the replay proof; results are in [Results on the original WEFRA data](#results-on-the-original-wefra-data). The synthetic fixtures under `examples/` remain for tests and the demo and are never presented as employer results.
 
 **See the results without installing anything:** open [`output/report.html`](output/report.html) in a browser (double-click). It contains the analysis of the original WEFRA deliveries: 3,464 comments, 1,210 possible side effects, the human review list, sentiment per campaign and openFDA per product. The required export is [`output/classified_comments.csv`](output/classified_comments.csv).
 
 ## In two minutes
 
-**Run it:** `python3 start_demo.py` (Python 3.11+; macOS ships 3.9, so use `python3.12` there; no packages, no API key). Add `--fda live` for real openFDA counts. Real model: `python3 main.py data/delivery_1 --provider ollama --model llama3.2`.
+**Run it:** `python3 start_demo.py` (Python 3.11+; macOS ships 3.9, so use `python3.12` there; no packages, no API key). Add `--fda live` for real openFDA counts. Real model: `python3 main.py data/delivery_1 --provider ollama --model qwen2.5:7b`.
 
 **What it does:** one command per delivery folder → clean SQLite database (products → campaigns → posts → comments) → openFDA top reactions per active ingredient → LLM labels per comment (topic, sentiment, side_effect_flag, reason; prompt in `prompts/classify.txt`) → `output/classified_comments.csv` with exactly the five required columns and a web page with sentiment per campaign, side-effect comments per product next to openFDA, and a "needs human review" queue.
 
@@ -18,7 +18,9 @@ A Python pipeline and review workspace for the WEFRA LIFE Junior Software Develo
 2. **Never delete or invent data.** Comments whose post does not exist are kept with their original post ID and shown in review; a later delivery can link them. Conflicting duplicates keep both wordings.
 3. **Only pay for what changed.** Each comment's model input and the model/prompt configuration are hashed. Re-running a delivery causes zero LLM calls; delivery 2 only analyses new or edited comments.
 
-**Measured (synthetic examples, local `llama3.2`, 2026-12-02):** 10 of 10 labelled side effects found, 15 of 19 labels fully correct, repeat run 0 model calls, 3,100-comment scale run with 0 model calls on repeat. 104 automated tests; Docker Compose with PostgreSQL 16 and the browser checks pass. Details and limits: [VALIDATION.md](VALIDATION.md).
+**Measured on the original WEFRA data (local `qwen2.5:7b`, 2026-12-04):** 3,464 comments analysed, 517 possible side effects flagged, 3 of 3 labelled side effects found, 16 of 20 labels fully correct, delivery 2 replay with 0 model calls; see [Results](#results-on-the-original-wefra-data).
+
+**Earlier, on synthetic examples (local `llama3.2`, 2026-12-02):** 10 of 10 labelled side effects found, 15 of 19 labels fully correct, repeat run 0 model calls, 3,100-comment scale run with 0 model calls on repeat. Docker Compose with PostgreSQL 16 and the browser checks pass. Details and limits: [VALIDATION.md](VALIDATION.md).
 
 **Bonus:** A label comparison (`evaluate.py`), B folder watcher (`watch.py`), C `docker compose up` with PostgreSQL.
 
@@ -134,7 +136,7 @@ Counted by `python3 check_deliveries.py data` with the production importer.
 | Campaign points to product `P1`, product is `P01` | campaign `C07` "Exam Season Sleep" (256 comments) | Linked to `P01` because the IDs differ only in leading zeros and exactly one product matches; logged as `parent_id_format_normalised`. The source value `P1` stays stored. |
 | US 12-hour timestamps `12/31/2025 02:16 PM` | 122 in delivery 1, 25 in delivery 2 | Parsed month-first: 107 values have a day above 12 in the second position, none contradict it. Plain `03/04/2026` without AM/PM stays ambiguous and empty. |
 | HTML entities in comment text (`&amp;`, `&lt;3`) | 66 in delivery 1, 13 in delivery 2 | Decoded before analysis so the model sees the real text; raw value kept in `raw_json`; logged as `html_entity_decoded`. |
-| Empty comments | 19 in delivery 1, 2 in delivery 2 | Kept and sent to human review; no text is no evidence of safety. |
+| Empty comments and export placeholders (`NULL`, `n/a`) | 47 comments without text, 28 of them placeholders | Placeholders count as missing text (`placeholder_text`); all 47 are kept and sent to human review, because no text is no evidence of safety. |
 | Surrounding whitespace / Unicode variants | 77 in delivery 1, 10 in delivery 2 | Trimmed and NFC-normalised; inner text unchanged. |
 | Changed records in delivery 2 | 30 updated, 50 unchanged, 449 new | Only new or changed comments are sent to the model (464 calls in delivery 2, 3,000 results reused). |
 | `products.csv` missing in delivery 2 | delivery 2 | Accepted for follow-up deliveries when products are already known; delivery 1 and an empty database still require it. |
@@ -420,30 +422,40 @@ Run on 4 December 2026 with the commands from the hand-in gate:
 
 ```sh
 python3 check_deliveries.py data                       # input_ready: true
-python3 watch.py data --once --prove-replay --output output/original --fda live --provider ollama --model llama3.2
+python3 watch.py data --once --prove-replay --output output/original --fda live --provider ollama --model qwen2.5:7b
 python3 verify_submission.py --output output/original --export output/classified_comments.csv   # status: ready, exit 0
 ```
 
 | Check | Result |
 | --- | --- |
 | Comments in the database / in `classified_comments.csv` | 3,464 / 3,464, exactly the five required columns |
-| Analysed by the real model (`llama3.2`, local) | 3,464 of 3,464; 0 failures; 0 demo results |
-| Delivery 1 | 3,030 model calls |
+| Analysed by the real model (`qwen2.5:7b`, local) | 3,464 of 3,464; 0 failures; 0 demo results |
+| Delivery 1 | 3,030 model calls (about 56 minutes on an Apple Silicon laptop) |
 | Delivery 2 | 464 model calls (new or changed comments); 3,000 earlier results reused |
 | Delivery 2 again (replay proof) | 0 model calls, 3,464 results reused, 0 new rows |
 | openFDA (live) | all 3 active ingredients enriched |
-| Possible side effect (`side_effect_flag = true`) | 1,210 (Dermolyx 492, Gastrelle 397, Calmeryn Night 306, no product 15); 321 of them were added by the keyword safety net on top of the model |
-| Human review list | 1,224 comments (flags plus orphans, empty texts and the conflicting duplicate) |
-| Sentiment | 1,588 positive, 574 neutral, 1,302 negative |
+| Possible side effect (`side_effect_flag = true`) | 517 (Gastrelle 218, Calmeryn Night 152, Dermolyx 137, no product 10); 137 of them added by the keyword safety net on top of the model |
+| Human review list | 536 comments (flags plus orphans and the conflicting duplicate) |
+| Topics | effect 1,212 · other 605 · side_effect 517 · price_availability 485 · usage_question 356 · spam 289 |
+| Sentiment | 1,112 positive, 1,668 neutral, 684 negative |
 
-**Bonus A on `labelled_sample.csv` (20 comments, labels never used for tuning):**
+**Bonus A on `labelled_sample.csv` (20 comments, never used for tuning):**
 
 | Measure | Result |
 | --- | --- |
-| All three fields correct | 10 / 20 |
-| Topic / sentiment / side-effect flag correct | 12 / 17 / 14 of 20 |
+| All three fields correct | 16 / 20 |
+| Topic / sentiment / side-effect flag correct | 19 / 17 / 19 of 20 |
 | Side-effect comments found (recall) | **3 of 3**, none missed |
-| False alarms | 6 of 17 harmless comments flagged |
+| False alarms | 1 of 17: "Darf man Gastrelle in der Schwangerschaft nehmen?" |
 
-Where it goes wrong, and why: the model treats the *condition the product treats* as a side effect ("Beste Creme für meine trockenen juckenden Hände", "It stopped my itching in a day"), and reads "doesn't work" or a price complaint as a problem with the drug. One of these flags comes from the keyword safety net (the word "itch"), the others from the model. One flag is a pregnancy question; a pharmacovigilance team would usually want to see that anyway. The model also calls neutral spam "negative". This matches the brief's rule: a false alarm is acceptable, a missed side effect is not. With more time: give the prompt the indication of each product ("itching is why people use Dermolyx"), compare a larger local model (e.g. `qwen2.5:7b`) on the same sample, and label more than 20 comments before trusting any precision number.
+Where it differs, and why: the one false alarm is a pregnancy question. WEFRA labelled it `usage_question`; we flag it on purpose, because exposure during pregnancy is something a drug-safety team reviews, and the brief accepts false alarms but not misses. The three other differences are sentiment only: the model calls short neutral remarks such as "Who made this ad? Love the music" neutral where the label says positive.
 
+**How the first version went wrong, and what changed.** The first complete run (`llama3.2`, earlier prompt) flagged 1,210 comments. Most were comments about the symptom the product treats ("Dermolyx stopped my itching", "Beste Creme für meine trockenen juckenden Hände"). Claude Code labelled a stratified random sample of 160 comments as a development reference ([`validation/v212-reference-160.csv`](validation/v212-reference-160.csv); assistant labels, not WEFRA ground truth). The model now also receives what each product is for (the `category` column), the prompt contrasts treated and new symptoms, and the keyword safety net only stands down when every hit is the product's own symptom in a relief context, a negated symptom or part of an @user name. On that sample:
+
+| Setup | Real side effects flagged | Safety questions flagged | False alarms |
+| --- | --- | --- | --- |
+| First run: `llama3.2`, old prompt | 8 / 8 | 9 / 9 | 62 / 142 |
+| `llama3.2`, new prompt and safety net | 8 / 8 | 9 / 9 | 16 / 142 |
+| **`qwen2.5:7b`, new prompt and safety net (used)** | **8 / 8** | **9 / 9** | **15 / 142** |
+
+`qwen2.5:7b` was chosen over `llama3.2` for its topics (19/20 vs 16/20 on WEFRA's labels) at about twice the run time. Remaining false alarms are mostly "doesn't work" comments and explicit negations such as "Even my sensitive skin had no reaction", which stay flagged on purpose. With more time: label a larger sample together with a domain expert, measure precision per product, and add a reviewed exception list instead of widening the rules.
