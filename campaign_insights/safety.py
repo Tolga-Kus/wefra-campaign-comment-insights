@@ -50,7 +50,12 @@ _TERMS: dict[str, tuple[str, ...]] = {
                 r"\bkrank\b", r"krank geworden", r"\bmies\b", r"nicht gut getan", r"nicht gut bekommen", r"blut", r"bleed", r"verschlimm", r"worse", r"schlimmer",
                 r"\bweird\b", r"komisch", r"seltsam", r"strange", r"fuhle mich (nicht gut|schlecht|krank)",
                 r"(felt|feel|feeling) (terrible|awful|off|sick|unwell|ill|strange)", r"hard to swallow",
-                r"difficulty swallowing", r"schluckbeschwer"),
+                r"difficulty swallowing", r"schluckbeschwer",
+                # V2.12, from the original data: skin thinning (hydrocortisone) and urinary retention
+                # (diphenhydramine) were described in words the lexicon did not know.
+                r"\bdunn", r"verdunn", r"thinner", r"skin (is |looks |got |became )?(so |very )?thin\b", r"atroph", r"durchsichtig", r"transparent",
+                r"\bpee", r"pinkel", r"urin", r"wasser lassen", r"\baufs klo", r"blase\b", r"bladder",
+                r"\btoilet", r"\bklo\b"),
     "medical_contact": (r"notaufnahme", r"notarzt", r"krankenhaus", r"klinik", r"hospital", r"emergency",
                         r"\b(the|to|in) er\b", r"\barzt", r"arztin", r"doctor", r"\bgp\b", r"pharmacist",
                         r"absetzen", r"abgesetzt", r"stopped taking", r"stop taking", r"aufgehort"),
@@ -128,7 +133,9 @@ RELIEF = re.compile(r"hilft|geholfen|\bhelp|\bworks?\b|wirkt|gestoppt|stopped|\b
 WORSE = re.compile(r"schlimmer|worse|verschlimm|starker|stronger|\bneu|\bnew\b|caused|verursach|"
                    r"seit(dem)? (ich )?(die |der |das )?(creme|tablette|einnahme|anwendung)|since (i )?(started|using|taking)|"
                    r"after (using|taking|applying)|nach (der|dem) (anwendung|einnahme|auftragen)|von der creme|from the cream")
-NEGATION = re.compile(r"(\bkein\w*|\bno\b|\bnot\b|\bnicht\b|\bohne\b|\bwithout\b|\bnever\b|\bnie\b)[^.!?]{0,25}$")
+# Only a negation directly in front of the symptom ("keine Magenprobleme", "no stomach problems") counts.
+# "nicht"/"not" are left out on purpose: "war seit 3 Tagen nicht richtig auf dem Klo" is a symptom.
+NEGATION = re.compile(r"(\bkein\w*|\bno\b|\bohne\b|\bwithout\b|\bnever\b|\bnie\b)\s+(\w+\s+)?$")
 
 
 EXPLICIT = re.compile("|".join(_TERMS["explicit"]))

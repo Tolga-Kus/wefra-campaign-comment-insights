@@ -10,7 +10,7 @@ from .ingest import digest
 ROOT = Path(__file__).resolve().parents[1]
 TOPICS = {"effect","side_effect","price_availability","usage_question","other","spam"}
 SENTIMENTS = {"positive","neutral","negative"}
-SAFETY_VERSION = "2026-12-04-v6"
+SAFETY_VERSION = "2026-12-05-v7"
 RESPONSE_SCHEMA = {"type":"object","properties":{"topic":{"type":"string","enum":sorted(TOPICS)},"sentiment":{"type":"string","enum":sorted(SENTIMENTS)},"side_effect_flag":{"type":"boolean"},"reason":{"type":"string","minLength":1,"maxLength":160}},"required":["topic","sentiment","side_effect_flag","reason"],"additionalProperties":False}
 from .safety import SAFETY, expected_mention  # noqa: E402  (bilingual, diacritic-insensitive lexicon)
 

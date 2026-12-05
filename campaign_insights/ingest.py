@@ -214,6 +214,22 @@ def parse_csv(content: bytes, filename: str):
         raise DataError(f"Malformed CSV in {filename}: {exc}") from exc
     return names, result
 
+MOJIBAKE = re.compile("[\u00c2\u00c3\u00e2\u00f0][\u0080-\u00bf]")
+
+
+def repair_mojibake(text: str) -> str:
+    """Undo one round of UTF-8-read-as-Latin-1 ("fÃ¼r" -> "für"); leave anything else untouched."""
+    if not MOJIBAKE.search(text):
+        return text
+    try:
+        return text.encode("latin-1").decode("utf-8")
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        try:
+            return text.encode("cp1252").decode("utf-8")
+        except (UnicodeEncodeError, UnicodeDecodeError):
+            return text
+
+
 def normalise(table: str, row: dict) -> tuple[dict, list[tuple[str,str]]]:
     out, problems = {}, []
     for name, aliases in ALIASES[table].items():
@@ -237,6 +253,11 @@ def normalise(table: str, row: dict) -> tuple[dict, list[tuple[str,str]]]:
             # Export placeholders ("NULL", "n/a") mean missing text, not a comment; raw stays in raw_json.
             problems.append(("placeholder_text",f"Comment text {out['text']!r} is an export placeholder; treated as missing text"))
             out["text"] = ""
+        repaired = repair_mojibake(out["text"])
+        if repaired != out["text"]:
+            # UTF-8 bytes that were read as Latin-1 somewhere upstream ("fÃ¼r" instead of "für").
+            problems.append(("mojibake_repaired","Repaired UTF-8 text that had been decoded as Latin-1; raw export value kept in raw_json"))
+            out["text"] = repaired
         decoded = html.unescape(out["text"])
         if decoded != out["text"]:
             # Exports contain HTML-escaped text (&amp;, &lt;3); the raw value stays in raw_json.

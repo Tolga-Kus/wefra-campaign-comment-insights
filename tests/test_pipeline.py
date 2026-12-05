@@ -398,3 +398,34 @@ class ExpectedMentionTests(unittest.TestCase):
             self.assertEqual(row["text"], "")
             self.assertIn("placeholder_text", [kind for kind, _ in problems])
             self.assertIn("empty_comment", [kind for kind, _ in problems])
+
+
+class OriginalDataMissesTests(unittest.TestCase):
+    """V2.12 full review of all 3,464 original comments: these reports were missed by model and lexicon."""
+
+    def test_skin_thinning_and_urinary_changes_force_review(self):
+        for text, use in (("Juckreiz weg ❤️ die Haut wo ich sie 6 Wochen benutzt habe sieht jetzt dünner aus, ist das normal?!", "Eczema / itch relief"),
+                          ("Itch gone but the skin looks thinner where I used it", "Eczema / itch relief"),
+                          ("5 stars for sleep. Also since then I keep peeing less, not sure if related", "Sleep aid"),
+                          ("5 Sterne fürs Schlafen, seitdem muss ich auch viel seltener aufs Klo", "Sleep aid")):
+            self.assertTrue(safety_backstop(GOOD, text, use)["side_effect_flag"], text)
+
+    def test_mojibake_is_repaired_and_reported(self):
+        from campaign_insights.ingest import normalise, repair_mojibake
+        self.assertEqual(repair_mojibake("ist das fÃ¼r Babys geeignet? ð\x9f\x99\x8f"), "ist das für Babys geeignet? 🙏")
+        self.assertEqual(repair_mojibake("Grüße 😴"), "Grüße 😴")
+        self.assertEqual(repair_mojibake("Ã alone"), "Ã alone")
+        row, problems = normalise("comments", {"comment_id": "CMx", "post_id": "PO1", "comment_text": "nichts verÃ¤ndert"})
+        self.assertEqual(row["text"], "nichts verändert")
+        self.assertIn("mojibake_repaired", [kind for kind, _ in problems])
+
+
+class NegationScopeTests(unittest.TestCase):
+    def test_negated_wording_of_a_symptom_still_forces_review(self):
+        for text in ("Sodbrennen weg 🙌 einziger Haken, war seit 3 Tagen nicht richtig auf dem Klo haha",
+                     "heartburn gone, only downside: haven't been to the toilet properly in 3 days lol"):
+            self.assertTrue(safety_backstop(GOOD, text, "Heartburn relief")["side_effect_flag"], text)
+
+    def test_directly_negated_symptom_is_not_overridden(self):
+        for text in ("Keine Magenprobleme, anders als bei anderen Mitteln", "No stomach problems at all, unlike other antacids"):
+            self.assertFalse(safety_backstop(GOOD, text, "Heartburn relief")["side_effect_flag"], text)
