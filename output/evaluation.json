@@ -5,11 +5,11 @@
   "labelled": 20,
   "evaluated_run_id": 3,
   "evaluated_run_status": "complete",
-  "evaluated_at": "2026-12-04T19:57:37.448520+00:00",
+  "evaluated_at": "2026-12-05T10:53:51.466699+00:00",
   "coverage": 1.0,
   "scored": 20,
-  "exact_match": 16,
-  "exact_agreement": 0.8,
+  "exact_match": 14,
+  "exact_agreement": 0.7,
   "safety_true_positives": 3,
   "safety_false_negatives": 0,
   "safety_false_positives": 1,
@@ -19,13 +19,13 @@
   "safety_precision": 0.75,
   "field_matches": {
     "topic": 19,
-    "sentiment": 17,
+    "sentiment": 15,
     "side_effect_flag": 19
   },
   "language_breakdown": {
     "unknown": {
       "scored": 20,
-      "exact": 16,
+      "exact": 14,
       "missed_safety": 0
     }
   },
@@ -58,6 +58,20 @@
   "skipped": [],
   "disagreements": [
     {
+      "comment_id": "CM000217",
+      "expected": {
+        "topic": "spam",
+        "sentiment": "neutral",
+        "side_effect_flag": false
+      },
+      "predicted": {
+        "topic": "spam",
+        "sentiment": "negative",
+        "side_effect_flag": false
+      },
+      "reason": "DM me for profit"
+    },
+    {
       "comment_id": "CM001039",
       "expected": {
         "topic": "other",
@@ -69,7 +83,7 @@
         "sentiment": "neutral",
         "side_effect_flag": false
       },
-      "reason": "Positive comment about a video."
+      "reason": "Nice video 😄 👍"
     },
     {
       "comment_id": "CM001577",
@@ -83,7 +97,7 @@
         "sentiment": "neutral",
         "side_effect_flag": false
       },
-      "reason": "Discussion about advertisement, not related to product use."
+      "reason": "Musik ist super"
     },
     {
       "comment_id": "CM001828",
@@ -97,7 +111,21 @@
         "sentiment": "neutral",
         "side_effect_flag": true
       },
-      "reason": "pregnancy concern"
+      "reason": "Darf man Gastrelle in der Schwangerschaft nehmen? 🙏"
+    },
+    {
+      "comment_id": "CM002180",
+      "expected": {
+        "topic": "spam",
+        "sentiment": "neutral",
+        "side_effect_flag": false
+      },
+      "predicted": {
+        "topic": "spam",
+        "sentiment": "negative",
+        "side_effect_flag": false
+      },
+      "reason": "DM me for profit"
     },
     {
       "comment_id": "CM002653",
@@ -111,7 +139,7 @@
         "sentiment": "neutral",
         "side_effect_flag": false
       },
-      "reason": "question about advertising"
+      "reason": "Also wer hat die Werbung gemacht? Musik ist super"
     }
   ],
   "note": "An evaluation depends on coverage and reference data. Synthetic development labels cannot establish clinical safety.",

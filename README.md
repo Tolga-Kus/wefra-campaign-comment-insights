@@ -18,7 +18,7 @@ A Python pipeline and review workspace for the WEFRA LIFE Junior Software Develo
 2. **Never delete or invent data.** Comments whose post does not exist are kept with their original post ID and shown in review; a later delivery can link them. Conflicting duplicates keep both wordings.
 3. **Only pay for what changed.** Each comment's model input and the model/prompt configuration are hashed. Re-running a delivery causes zero LLM calls; delivery 2 only analyses new or edited comments.
 
-**Measured on the original WEFRA data (local `qwen2.5:7b`, 2026-12-04):** 3,464 comments analysed, 517 possible side effects flagged, 3 of 3 labelled side effects found, 16 of 20 labels fully correct, delivery 2 replay with 0 model calls; see [Results](#results-on-the-original-wefra-data).
+**Measured on the original WEFRA data (local `qwen2.5:7b`, 2026-12-04):** 3,464 comments analysed, 359 possible side effects flagged, 3 of 3 labelled side effects found, 14 of 20 labels fully correct (19 of 20 topics and flags), delivery 2 replay with 0 model calls; see [Results](#results-on-the-original-wefra-data).
 
 **Earlier, on synthetic examples (local `llama3.2`, 2026-12-02):** 10 of 10 labelled side effects found, 15 of 19 labels fully correct, repeat run 0 model calls, 3,100-comment scale run with 0 model calls on repeat. Docker Compose with PostgreSQL 16 and the browser checks pass. Details and limits: [VALIDATION.md](VALIDATION.md).
 
@@ -430,25 +430,25 @@ python3 verify_submission.py --output output/original --export output/classified
 | --- | --- |
 | Comments in the database / in `classified_comments.csv` | 3,464 / 3,464, exactly the five required columns |
 | Analysed by the real model (`qwen2.5:7b`, local) | 3,464 of 3,464; 0 failures; 0 demo results |
-| Delivery 1 | 3,030 model calls (about 56 minutes on an Apple Silicon laptop) |
+| Delivery 1 | 3,030 model calls (about 52 minutes on an Apple Silicon laptop) |
 | Delivery 2 | 464 model calls (new or changed comments); 3,000 earlier results reused |
 | Delivery 2 again (replay proof) | 0 model calls, 3,464 results reused, 0 new rows |
 | openFDA (live) | all 3 active ingredients enriched |
-| Possible side effect (`side_effect_flag = true`) | 517 (Gastrelle 218, Calmeryn Night 152, Dermolyx 137, no product 10); 137 of them added by the keyword safety net on top of the model |
-| Human review list | 536 comments (flags plus orphans and the conflicting duplicate) |
-| Topics | effect 1,212 · other 605 · side_effect 517 · price_availability 485 · usage_question 356 · spam 289 |
-| Sentiment | 1,112 positive, 1,668 neutral, 684 negative |
+| Possible side effect (`side_effect_flag = true`) | 359 (Calmeryn Night 148, Gastrelle 105, Dermolyx 96, no product 10); 110 of them added by the keyword safety net on top of the model |
+| Human review list | 378 comments (flags plus orphans and the conflicting duplicate) |
+| Topics | effect 1,459 · other 520 · price_availability 456 · usage_question 360 · side_effect 359 · spam 310 |
+| Sentiment | 1,114 positive, 1,475 neutral, 875 negative |
 
 **Bonus A on `labelled_sample.csv` (20 comments, never used for tuning):**
 
 | Measure | Result |
 | --- | --- |
-| All three fields correct | 16 / 20 |
-| Topic / sentiment / side-effect flag correct | 19 / 17 / 19 of 20 |
+| All three fields correct | 14 / 20 |
+| Topic / sentiment / side-effect flag correct | 19 / 15 / 19 of 20 |
 | Side-effect comments found (recall) | **3 of 3**, none missed |
 | False alarms | 1 of 17: "Darf man Gastrelle in der Schwangerschaft nehmen?" |
 
-Where it differs, and why: the one false alarm is a pregnancy question. WEFRA labelled it `usage_question`; we flag it on purpose, because exposure during pregnancy is something a drug-safety team reviews, and the brief accepts false alarms but not misses. The three other differences are sentiment only: the model calls short neutral remarks such as "Who made this ad? Love the music" neutral where the label says positive.
+Where it differs, and why: the one false alarm is a pregnancy question. WEFRA labelled it `usage_question`; we flag it on purpose, because exposure during pregnancy is something a drug-safety team reviews, and the brief accepts false alarms but not misses. The five other differences are sentiment only: the model calls short remarks such as "Who made this ad? Love the music" neutral where the label says positive, and two spam comments negative where the label says neutral.
 
 **How the first version went wrong, and what changed.** The first complete run (`llama3.2`, earlier prompt) flagged 1,210 comments. Most were comments about the symptom the product treats ("Dermolyx stopped my itching", "Beste Creme für meine trockenen juckenden Hände"). Claude Code labelled a stratified random sample of 160 comments as a development reference ([`validation/v212-reference-160.csv`](validation/v212-reference-160.csv); assistant labels, not WEFRA ground truth). The model now also receives what each product is for (the `category` column), the prompt contrasts treated and new symptoms, and the keyword safety net only stands down when every hit is the product's own symptom in a relief context, a negated symptom or part of an @user name. On that sample:
 
@@ -456,6 +456,9 @@ Where it differs, and why: the one false alarm is a pregnancy question. WEFRA la
 | --- | --- | --- | --- |
 | First run: `llama3.2`, old prompt | 8 / 8 | 9 / 9 | 62 / 142 |
 | `llama3.2`, new prompt and safety net | 8 / 8 | 9 / 9 | 16 / 142 |
-| **`qwen2.5:7b`, new prompt and safety net (used)** | **8 / 8** | **9 / 9** | **15 / 142** |
+| `qwen2.5:7b`, new prompt and safety net | 8 / 8 | 9 / 9 | 15 / 142 |
+| **`qwen2.5:7b` after reviewing every comment (used)** | **8 / 8** | **9 / 9** | **4 / 142** |
+
+**Every comment reviewed.** After that run, Claude Code grouped all 3,464 comments into 276 templates (the exports repeat the same sentences with prefixes, emojis and hashtags) and checked each template's result. It found 5 missed reports, which the model and the safety net had both let through: skin that "looks thinner" after six weeks of the hydrocortisone cream (3) and "peeing less since then" with the sleep aid (2). It also found that the model flagged German "did not help" comments it left alone in English ("Hat bei meinem Reflux gar nicht geholfen" 34 of 34, "didn't help my reflux at all" 0 of 20). The safety net learned the missing words, a negation now only excuses a symptom directly after it, the prompt got lack-of-benefit examples in both languages, and 3 comments with broken encoding ("fÃ¼r") are repaired at import. In the final run every template that describes a side effect or a safety question is flagged in all its copies. Remaining false alarms: explicit absence statements such as "no side effects at all" or "sogar meine empfindliche Haut hat nicht reagiert" (44 comments, kept on purpose: the word "side effect" always goes to a human), 6 relief comments whose post or product is unknown, and 4 single model slips.
 
 `qwen2.5:7b` was chosen over `llama3.2` for its topics (19/20 vs 16/20 on WEFRA's labels) at about twice the run time. Remaining false alarms are mostly "doesn't work" comments and explicit negations such as "Even my sensitive skin had no reaction", which stay flagged on purpose. With more time: label a larger sample together with a domain expert, measure precision per product, and add a reviewed exception list instead of widening the rules.

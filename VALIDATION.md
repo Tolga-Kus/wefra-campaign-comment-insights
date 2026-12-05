@@ -8,16 +8,17 @@ WEFRA re-sent the case as a ZIP on 4 December 2026 (brief, `data/delivery_1`, `d
 | --- | --- |
 | `check_deliveries.py data` | Before the fix: delivery 2 `missing` (`products.csv`). After: exit 0, `input_ready: true`, `data_kind: supplied`, labelled sample valid (20 rows). |
 | Run 1 (`llama3.2`) | Both deliveries analysed, then the replay proof crashed with `KeyError: 'products.csv'` (fixed in `838f6b9`, regression test). |
-| Data problems found on the original files | HTML entities (79 comments), campaign `C07` → `P1` instead of `P01` (256 comments without product), 147 US timestamps with AM/PM, 28 `NULL`/`n/a` placeholder texts. Fixed in `261a533`, `1ddae39`, `37d32d0` with regression tests. |
+| Data problems found on the original files | HTML entities (79 comments), campaign `C07` → `P1` instead of `P01` (256 comments without product), 147 US timestamps with AM/PM, 28 `NULL`/`n/a` placeholder texts, 3 texts with broken encoding. Fixed in `261a533`, `1ddae39`, `37d32d0`, `4a686be` with regression tests. |
 | Run 3 (`llama3.2`, old prompt) | `verify_submission` ready, but 1,210 of 3,464 flagged; on the 160-comment reference sample 62 of 142 harmless comments flagged. Archived, not used. |
 | Model and prompt comparison on the reference sample (`validation/v212-reference-160.csv`, labelled by Claude Code) | `llama3.2` new prompt: 8/8 side effects, 9/9 safety questions, 16/142 false alarms, WEFRA topic 16/20. `qwen2.5:7b` new prompt: 8/8, 9/9, 15/142, WEFRA topic 19/20. |
-| Final `watch.py data --once --prove-replay --output output/original --fda live --provider ollama --model qwen2.5:7b` | Exit 0. Delivery 1: 3,030 model calls in 56 min, 0 failures. Delivery 2: 464 calls, 3,000 reused, 0 failures. Replay of delivery 2: 0 calls, 3,464 reused. |
+| Run 4 (`qwen2.5:7b`, first new prompt) | 517 flagged. Full review of all 276 comment templates found 5 missed reports (skin thinning, urinary change) and German lack-of-benefit false alarms. Archived, fixed in `4a686be`. |
+| Final `watch.py data --once --prove-replay --output output/original --fda live --provider ollama --model qwen2.5:7b` | Exit 0. Delivery 1: 3,030 model calls in 52 min, 0 failures. Delivery 2: 464 calls, 3,000 reused, 0 failures. Replay of delivery 2: 0 calls, 3,464 reused. |
 | `verify_submission.py --output output/original --export output/classified_comments.csv` | Exit 0, `status: ready`, `origin: supplied`, CSV `matched` (3,464 rows, five columns), model `real: 3464, demo: 0`, openFDA 3/3. |
-| Flags and review | 517 flagged (137 by the safety net), 536 in human review, 29 comments whose post does not exist. |
-| Bonus A on the supplied labels | 20/20 scored; exact 16/20; topic 19, sentiment 17, flag 19; side-effect recall 3/3; 1 false alarm (pregnancy question, flagged by design). Labels were not used for tuning. |
+| Flags and review | 359 flagged (110 by the safety net), 378 in human review, 29 comments whose post does not exist. Every side-effect and safety-question template flagged in all copies. Reference sample: 8/8, 9/9, 4/142 false alarms. |
+| Bonus A on the supplied labels | 20/20 scored; exact 14/20; topic 19, sentiment 15, flag 19; side-effect recall 3/3; 1 false alarm (pregnancy question, flagged by design). Labels were not used for tuning. |
 | Web page on the original output | Loads at 1440 and 390 px with no page errors and no horizontal overflow. The signal radar switches to small static dots above 120 signals. `output/report.html` opens standalone from disk. |
-| Python regression suite | 120/120 passed (104 before V2.12). |
-| `check_deliveries.py examples`, `verify_submission.py --demo`, `scripts/check_scale.py`, `scripts/browser_check.py` | Exit 0 / exit 0 / 3,100 then 0 on repeat / passed at 1440, 390 and 320 px. |
+| Python regression suite | 124/124 passed (104 before V2.12). |
+| `check_deliveries.py examples`, `verify_submission.py --demo`, `scripts/check_scale.py`, `scripts/browser_check.py` | Exit 0 / exit 0 / 3,100 then 0 on repeat / passed at 1440, 390 and 320 px; it now also fails on browser console errors, which found a blocked background image (CSP `img-src`), fixed. Original-data page and `output/report.html`: no console errors and no overflow at 320, 768, 1024 and 1440 px. |
 
 Not re-run in V2.12: Docker Compose with PostgreSQL (last verified in V2.11 on synthetic data). The supplied input (`data/`) and the final results (`output/classified_comments.csv`, `output/report.html`, `output/campaign_metrics.csv`, `output/evaluation.json`, `output/run_summary.json`) are committed; the SQLite database and backups are not.
 

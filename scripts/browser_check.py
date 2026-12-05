@@ -227,6 +227,8 @@ def main():
             page=browser.new_page(viewport={"width":width,"height":height},accept_downloads=True)
             errors=[]
             page.on("pageerror",lambda exc:errors.append(str(exc)))
+            # V2.12: a CSP-blocked background image only showed up as a console error, so fail on those too.
+            page.on("console",lambda msg:msg.type=="error" and errors.append("console: "+msg.text))
             page.goto(address)
             check_layout(page,width)
             if args.screenshot and width==1440:
