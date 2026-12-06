@@ -192,7 +192,7 @@ The evaluation labels are synthetic development fixtures. The test that found no
 ## Earlier V1 verification
 
 
-All data-driven results below use clearly marked, self-authored synthetic fixtures. Original employer exports and the employer's 20-comment labelled sample were not available. No original-data result or independent safety validation is claimed.
+Historical section (before 4 December 2026): all data-driven results below use clearly marked, self-authored synthetic fixtures; the original exports and the 20-comment labelled sample were not yet available. Results on the original data are in the V2.12 section. No original-data result or independent safety validation is claimed.
 
 ## Reproducible checks
 

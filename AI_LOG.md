@@ -4,7 +4,9 @@
 
 ChatGPT/Codex assisted with reading the case brief, planning, generating the Python/SQLite/HTML implementation, creating synthetic fixtures, reviewing code and running verification. Commands ran in an isolated development sandbox. The developer account is Tolga Kus; the code is AI-assisted and is not represented as handwritten without help.
 
-The original WEFRA CSVs were not available. Synthetic fixtures are labelled and kept separate. Deterministic demo rules and mocked responses are never claimed to be real LLM results. Live checks, where run, are distinguished in VALIDATION.md. No employer submission has been sent.
+Until 4 December 2026 the original WEFRA CSVs were not available, so early work used labelled synthetic fixtures that are kept separate. From 4 December the original deliveries were processed (see "V2.12" below and README "Results on the original WEFRA data"). Deterministic demo rules and mocked responses are never claimed to be real LLM results. Live checks are distinguished in VALIDATION.md.
+
+Later stages used Claude Code (Anthropic) for review, the original-data runs and the final fixes; the model inside the pipeline is a local Ollama model (final run: `qwen2.5:7b`).
 
 ## Actual corrections during development
 
