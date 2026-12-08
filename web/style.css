@@ -690,3 +690,14 @@ body.touring * { scroll-margin-top: 28px }
 .radar-dot.dense { filter: none; animation: none; opacity: .8 }
 .radar-dot.dense:hover { r: 4 }
 .radar-label { paint-order: stroke; stroke: #06101a; stroke-width: 4px; stroke-linejoin: round; pointer-events: none }
+
+/* Keep long German screen titles readable on narrow phones. */
+@media (max-width: 420px) {
+  .screen-heading h1 {
+    font-size: clamp(1.35rem, 6.7vw, 1.75rem);
+    overflow-wrap: anywhere;
+    line-height: 1.1;
+  }
+  .section-head > h2, .eval-splits > section { min-width: 0 }
+  #evaluation summary { overflow-wrap: anywhere }
+}
