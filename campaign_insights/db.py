@@ -1,5 +1,6 @@
 """Database definitions. IDs stay as strings, including leading zeros."""
 from __future__ import annotations
+import json
 import sqlite3
 from pathlib import Path
 
@@ -168,18 +169,33 @@ def connect(path: str | Path):
     return conn
 
 def comment_rows(conn: sqlite3.Connection) -> list[dict]:
-    return [dict(row) for row in conn.execute("""
+    rows = conn.execute("""
       SELECT c.*, p.id AS linked_post_id, p.text AS post_text,
              ca.id AS campaign_id, ca.name AS campaign_name,
              pr.id AS product_id, pr.name AS product_name, pr.active_ingredient,
-             COALESCE(json_extract(pr.raw_json, '$.category'), json_extract(pr.raw_json, '$.indication'),
-                      json_extract(pr.raw_json, '$.product_category'), '') AS product_use
+             pr.raw_json AS product_json
       FROM comments c
       LEFT JOIN posts p ON p.id = c.post_id
       LEFT JOIN campaigns ca ON ca.id = p.campaign_id
       LEFT JOIN products pr ON pr.id = ca.product_id
       ORDER BY c.id
-    """)]
+    """)
+    result = []
+    for record in rows:
+        row = dict(record)
+        row["product_use"] = _product_use(row.pop("product_json"))
+        result.append(row)
+    return result
+
+
+def _product_use(raw: str | None) -> str:
+    """Keep SQL COALESCE semantics across SQLite and PostgreSQL."""
+    product = json.loads(raw) if raw is not None else None
+    if isinstance(product, dict):
+        for key in ("category", "indication", "product_category"):
+            if product.get(key) is not None:
+                return product[key]
+    return ""
 
 
 def classification_input(row: dict) -> dict:
